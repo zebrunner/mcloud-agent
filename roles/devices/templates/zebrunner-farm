@@ -63,20 +63,29 @@ function create_containers () {
     local appium_port=`cat ${devices} | grep "$udid" | cut -d '|' -f 8`
     #echo "appium_port: $appium_port"
 
-
     local net={{ STF_DOCKER_NETWORK }}
 
     docker network inspect ${net} >/dev/null 2>&1 || docker network create ${net}
     usb_bus=`readlink -f /dev/device-${device_name}-${udid}`
     #echo "usb_bus: ${usb_bus}"
 
+    local TENANT={{ S3_TENANT }}
+    S3_KEY_PATTERN=s3://{{ S3_BUCKET }}/{{ S3_TENANT }}/artifacts/test-sessions
+    if [ -z $TENANT ]; then
+      # use-case with embedded minio storage
+      S3_KEY_PATTERN=s3://{{ S3_BUCKET }}/artifacts/test-sessions
+    fi
+
   if [ $platform_name == "android" ]; then
+    #TODO: parametrized relaxed security, make false by default!
     docker run -itd --name device-${device_name}-${udid}-appium --network ${net} \
         --restart on-failure \
 	--device=/dev/device-${device_name}-${udid}:/dev/bus/usb/003/011 \
         -v mcloud-key-volume:/root/.android \
 	-v appium-storage-volume:/opt/appium-storage \
         -v mcloud-storage-volume:/opt/zebrunner \
+        -v device-${device_name}-${udid}:/tmp/log \
+	-e TASK_LOG=/tmp/log/appium.log \
 	-e PLATFORM_NAME=$platform_name \
 	-e DEVICE_UDID=$udid \
         -e RETAIN_TASK=true \
@@ -95,9 +104,18 @@ function create_containers () {
 	-e APPIUM_PORT=$appium_port \
 	-p $appium_port:$appium_port \
         -e RELAXED_SECURITY=true \
-        -e S3_ENDPOINT={{ S3_ENDPOINT }} -e BUCKET={{ S3_BUCKET }} -e TENANT={{ S3_TENANT }} -e AWS_ACCESS_KEY_ID={{ S3_ACCESS_KEY_ID }} -e AWS_SECRET_ACCESS_KEY={{ S3_SECRET }} -e AWS_DEFAULT_REGION={{ S3_REGION }} \
-	-e MCLOUD=true \
         {{ APPIUM_IMAGE }}:{{ APPIUM_VERSION }} || echo 'already created'
+
+    docker run -d --name device-${device_name}-${udid}-uploader --net=${net} \
+        --restart on-failure \
+        -v device-${device_name}-${udid}:/tmp/log \
+        -e ENDPOINT_URL={{ S3_ENDPOINT }} \
+        -e S3_KEY_PATTERN=${S3_KEY_PATTERN} \
+        -e AWS_ACCESS_KEY_ID={{ S3_ACCESS_KEY_ID }} \
+        -e AWS_SECRET_ACCESS_KEY={{ S3_SECRET }} \
+        -e AWS_DEFAULT_REGION={{ S3_REGION }} \
+        {{ UPLOADER_IMAGE }}:{{ UPLOADER_VERSION }} || echo 'already created'
+
 
     docker run -d --name device-${device_name}-${udid} --log-opt max-size=50m -m 1g --net=${net} \
 	--link device-${device_name}-${udid}-appium:appium \
@@ -119,17 +137,43 @@ function create_containers () {
         -e RETHINKDB_PORT_28015_TCP={{ STF_RETHINKDB }} \
 	{{ DEVICE_IMAGE }}:{{DEVICE_VERSION }} || echo 'already created'
   elif [ $platform_name == "ios" ]; then
-    # TODO: run our appium container tuned for iOS. Combine later into the single run command
+
+    #TODO: comment echoing wda related detailes before release
+    local wdaIpaPath={{ WDA_FILE }}
+    local deviceWdaIpaPath=`cat ${devices} | grep "$udid" | cut -d '|' -f 10`
+    echo "deviceWdaIpaPath: $deviceWdaIpaPath"
+    if [ ! -z $deviceWdaIpaPath ] && [ ! "$deviceWdaIpaPath" == "/dev/null" ]; then
+      wdaIpaPath=$deviceWdaIpaPath
+    fi
+    if [ -z $wdaIpaPath ]; then
+      # unable to use empty value for docker volume share!
+      wdaIpaPath="/dev/null"
+    fi
+
+    local wdaBundleId={{ WDA_BUNDLEID }}
+    local deviceWdaBundleId=`cat ${devices} | grep "$udid" | cut -d '|' -f 11`
+    echo "deviceWdaBundleId: $deviceWdaBundleId"
+    if [ ! -z $deviceWdaBundleId ]; then
+      wdaBundleId=$deviceWdaBundleId
+    fi
+    if [ -z $wdaBundleId ]; then
+      # provide default value if empty
+      wdaBundleId="com.facebook.WebDriverAgentRunner.xctrunner"
+    fi
+
     # candidates for removal: ADB_PORT, STF_PROVIDER_MAX_PORT
     docker run -itd --name device-${device_name}-${udid}-appium --network ${net} \
         --restart on-failure \
 	-v appium-storage-volume:/opt/appium-storage \
 	-v mcloud-storage-volume:/opt/zebrunner \
+	-v device-${device_name}-${udid}:/tmp/log \
+        -v device-${device_name}-${udid}-lockdown:/var/lib/lockdown \
         --device=/dev/device-${device_name}-${udid}:${usb_bus} \
-        -v "{{ WDA_IPA_PATH }}:/opt/WebDriverAgent.ipa" \
-	-e WDA_BUNDLEID={{ WDA_BUNDLEID }} \
+	-e TASK_LOG=/tmp/log/appium.log \
 	-e APPIUM_CLI="--session-override" \
-        -e P12PASSWORD="{{ P12PASSWORD }}" \
+        -e WDA_BUNDLEID=$wdaBundleId \
+	-e WDA_FILE=/tmp/zebrunner/WebDriverAgent.ipa \
+	-v ${wdaIpaPath}:/tmp/zebrunner/WebDriverAgent.ipa \
         -e PLATFORM_NAME=$platform_name \
         -e DEVICE_UDID=$udid \
         -e RETAIN_TASK=true \
@@ -146,11 +190,19 @@ function create_containers () {
         -e APPIUM_PORT=$appium_port \
         -p $appium_port:$appium_port \
         -e RELAXED_SECURITY=true \
-        -e S3_ENDPOINT={{ S3_ENDPOINT }} -e BUCKET={{ S3_BUCKET }} -e TENANT={{ S3_TENANT }} -e AWS_ACCESS_KEY_ID={{ S3_ACCESS_KEY_ID }} -e AWS_SECRET_ACCESS_KEY={{ S3_SECRET }} -e AWS_DEFAULT_REGION={{ S3_REGION }} \
-	-e MCLOUD=true \
         {{ APPIUM_IMAGE }}:{{ APPIUM_VERSION }}
 
-    #TODO: invetsigate if we need linking with appium container for iOS
+    docker run -d --name device-${device_name}-${udid}-uploader --net=${net} \
+        --restart on-failure \
+        -v device-${device_name}-${udid}:/tmp/log \
+        -e ENDPOINT_URL={{ S3_ENDPOINT }} \
+	-e S3_KEY_PATTERN=${S3_KEY_PATTERN} \
+	-e AWS_ACCESS_KEY_ID={{ S3_ACCESS_KEY_ID }} \
+	-e AWS_SECRET_ACCESS_KEY={{ S3_SECRET }} \
+	-e AWS_DEFAULT_REGION={{ S3_REGION }} \
+        {{ UPLOADER_IMAGE }}:{{ UPLOADER_VERSION }} || echo 'already created'
+
+    # Linking with apppium required to share usbmuxd via socat
     docker run -d --name device-${device_name}-${udid} --log-opt max-size=50m -m 1g --net=${net} \
         --restart on-failure \
         --link device-${device_name}-${udid}-appium:appium \
@@ -171,7 +223,7 @@ function create_containers () {
         -e RETHINKDB_PORT_28015_TCP={{ STF_RETHINKDB }} \
 	{{ DEVICE_IMAGE }}:{{DEVICE_VERSION }} || echo 'already created'
   else
-    echo "ERROR! platform_name is not valid: ${platform_name}"
+    echo "ERROR! Unsupported platform: ${platform_name}"
   fi
 }
 
@@ -211,10 +263,10 @@ function stop_containers() {
   local container=device-$device-$udid
   echo
   echo "$container stopping..."
-  docker logs $container > /tmp/$container.log 2>&1
-  docker stop $container
-  docker logs $container-appium > /tmp/$container-appium.log 2>&1
+  # appium should be stopped first to disconnect in STF asap
   docker stop $container-appium
+  docker stop $container
+  docker stop $container-uploader
 }
 
 function down() {
@@ -249,15 +301,26 @@ function remove_containers() {
 
   local container=device-$device-$udid
   #echo "$container removing..."
-  #verify if device containers already exist and do nothing then
+  # remove container(s) only if exists
+  docker ps -a | grep appium | grep $container > /dev/null
+  if [ $? -eq 0 ]; then
+    # remove appium first to disconnect device in stf asap
+    docker rm -f $container-appium
+  fi
+
   docker ps -a | grep -v appium | grep $container > /dev/null
   if [ $? -eq 0 ]; then
     docker rm -f $container
   fi
 
-  docker ps -a | grep appium | grep $container > /dev/null
+  docker ps -a | grep uploader | grep $container > /dev/null
   if [ $? -eq 0 ]; then
-    docker rm -f $container-appium
+    docker rm -f $container-uploader
+  fi
+
+  docker volume ls | grep $container > /dev/null
+  if [ $? -eq 0 ]; then
+   docker volume rm device-${device_name}-${udid}
   fi
 
 }
@@ -275,14 +338,14 @@ function verify_containers() {
     state="Disconnected!"
     echo "$container - DISCONNECTED"
   else
-    local stfState="REMOVED"
+    local stfState="UNKNOWN"
     #verify if device containers already exist and do nothing then
     docker ps -a | grep -v appium | grep $container > /dev/null
     if [ $? -eq 0 ]; then
       stfState=`docker inspect --format='{{ '{{' }}json .State.Health.Status{{ '}}' }}' $container`
     fi
 
-    local appiumState="REMOVED"
+    local appiumState="UNKNOWN"
     docker ps -a | grep appium | grep $container > /dev/null
     if [ $? -eq 0 ]; then
       appiumState=`docker inspect --format='{{ '{{' }}json .State.Health.Status{{ '}}' }}' $container-appium`
@@ -333,6 +396,7 @@ function start_containers() {
   echo "$container starting..."
   docker start $container
   docker start $container-appium
+  docker start $container-uploader
 }
 
 function status() {
