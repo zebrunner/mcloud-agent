@@ -198,6 +198,7 @@ stf="$(run_args device-Galaxy-R28M1384YQY-stf)"
 check_not_contains "stf gets no setting of the cleanup by default: the one of the image" "STF_PROVIDER_CLEANUP" "$stf"
 check_not_contains "stf gets no keep list of the host by default" "CLEANUP_KEEP_PACKAGES" "$stf"
 check_not_contains "stf gets no forward networks by default" "STF_FORWARD_ALLOW" "$stf"
+check_not_contains "stf gets the defaults of the remote debug" "STF_CONNECT_" "$stf"
 
 setup_case
 echo "iSerial R28M1384YQY" > "${WORK}/usb"
@@ -210,6 +211,19 @@ mv "${WORK}/farm-devices.env.orig" "${WORK}/farm-devices.env"
 check_contains "stf gets the setting of the cleanup of the host" "|-e|STF_PROVIDER_CLEANUP=false|" "$stf"
 check_contains "stf gets the keep list of the host" "|-e|CLEANUP_KEEP_PACKAGES=com.example.app,com.example.tools.*|" "$stf"
 check_contains "stf gets the forward networks of the host" "|-e|STF_FORWARD_ALLOW=10.1.2.0/24|" "$stf"
+
+setup_case
+echo "iSerial R28M1384YQY" > "${WORK}/usb"
+cp "${WORK}/farm-devices.env" "${WORK}/farm-devices.env.orig"
+printf "STF_CONNECT_TLS=false\nSTF_CONNECT_ALLOWLIST=true\nSTF_CONNECT_ALLOW='192.168.10.0/24,10.1.2.3'\nSTF_CONNECT_PROXY_FROM=10.30.0.1\n" \
+  >> "${WORK}/farm-devices.env"
+farm devices start Galaxy > /dev/null
+stf="$(run_args device-Galaxy-R28M1384YQY-stf)"
+mv "${WORK}/farm-devices.env.orig" "${WORK}/farm-devices.env"
+check_contains "stf gets STF_CONNECT_TLS of the host" "|-e|STF_CONNECT_TLS=false|" "$stf"
+check_contains "stf gets STF_CONNECT_ALLOWLIST of the host" "|-e|STF_CONNECT_ALLOWLIST=true|" "$stf"
+check_contains "stf gets the networks the remote debug always takes" "|-e|STF_CONNECT_ALLOW=192.168.10.0/24,10.1.2.3|" "$stf"
+check_contains "stf gets the address of the adb relay" "|-e|STF_CONNECT_PROXY_FROM=10.30.0.1|" "$stf"
 
 setup_case
 farm devices start WiFi > /dev/null
@@ -992,10 +1006,15 @@ for role in devices mac-devices; do
   farm "$role" start WiFi Emu -q > /dev/null
   check_not_contains "${role}: the tunnel off: the ports on every address of the host" "|-p|10.234." \
     "$(run_args device-WiFi-192.168.1.50-stf)$(run_args device-Emu-emu1-stf)$(run_args device-WiFi-192.168.1.50-appium)"
-  render_farm "$role" "${WORK}/farm-${role}.env" --extra-vars '{"WG_ENABLED": true, "WG_ADDRESS": "10.234.0.2"}' || exit 1
+  check_not_contains "${role}: the tunnel off: no adb relay for the remote debug" "STF_CONNECT_PROXY_FROM" \
+    "$(run_args device-Emu-emu1-stf)"
+  render_farm "$role" "${WORK}/farm-${role}.env" \
+    --extra-vars '{"WG_ENABLED": true, "WG_ADDRESS": "10.234.0.2", "WG_SERVER_ADDRESS": "10.234.0.1"}' || exit 1
   sed -i.bak "s|^MCLOUD_DEVICES=.*|MCLOUD_DEVICES=${WORK}/devices.txt|" "${WORK}/farm-${role}.env"
   setup_case
   farm "$role" start WiFi Emu -q > /dev/null
+  check_contains "${role}: the tunnel: the adb relay of the remote debug is MCloud in the tunnel" \
+    "|-e|STF_CONNECT_PROXY_FROM=10.234.0.1|" "$(run_args device-Emu-emu1-stf)"
   check_contains "${role}: the tunnel: the screen ports on the address of the tunnel only" "|-p|10.234.0.2:7435-7440:7435-7440|" \
     "$(run_args device-WiFi-192.168.1.50-stf)"
   check_contains "${role}: the tunnel: the appium port on the address of the tunnel only" "|-p|10.234.0.2:7431:7431|" \
