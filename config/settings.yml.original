@@ -65,7 +65,8 @@ REMOTE_CONNECT_HOST:
 
 # [OPTIONAL] the STF API: appium of the Android and iOS devices moves a device to Unhealthy in STF (no space left,
 # unfinished setup, ...) or notes its error with the node token of this host (MCLOUD_NODE_TOKEN). STF_API_URL is
-# <STF>/api/v1, e.g. https://mcloud.example.com/api/v1 (the PUBLIC_IP of MCloud)
+# <STF>/api/v1, e.g. https://mcloud.example.com/api/v1 (the PUBLIC_IP of MCloud), with the TLS trust of the containers
+# of STF (README.md#tls-of-mcloud): https when the TLS key of MCloud is pinned
 STF_API_URL:
 
 # [OPTIONAL] true: the containers of STF do not verify the certificate of MCloud. Only for a self-signed certificate
