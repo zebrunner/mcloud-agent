@@ -564,6 +564,17 @@ create_containers() {
   [[ -n "${CLEANUP_KEEP_PACKAGES:-}" ]] && cleanup_args+=(-e CLEANUP_KEEP_PACKAGES="${CLEANUP_KEEP_PACKAGES}")
   # the networks the port forwards may reach besides the public addresses (README.md#port-forwarding)
   [[ -n "${STF_FORWARD_ALLOW:-}" ]] && cleanup_args+=(-e STF_FORWARD_ALLOW="${STF_FORWARD_ALLOW}")
+  # the remote debug of the Android devices (README.md#remote-debug): TLS and the allowlist of STF, the networks it always
+  # takes, the adb relay of MCloud whose PROXY protocol header has the address of the user (MCloud in the tunnel by
+  # default); empty: the defaults of STF
+  [[ -n "${STF_CONNECT_TLS:-}" ]] && cleanup_args+=(-e STF_CONNECT_TLS="${STF_CONNECT_TLS}")
+  [[ -n "${STF_CONNECT_ALLOWLIST:-}" ]] && cleanup_args+=(-e STF_CONNECT_ALLOWLIST="${STF_CONNECT_ALLOWLIST}")
+  [[ -n "${STF_CONNECT_ALLOW:-}" ]] && cleanup_args+=(-e STF_CONNECT_ALLOW="${STF_CONNECT_ALLOW}")
+  local connect_proxy_from="${STF_CONNECT_PROXY_FROM:-}"
+  if [[ -z "$connect_proxy_from" && "${WG_ENABLED:-false}" == "true" ]]; then
+    connect_proxy_from="${WG_SERVER_ADDRESS:-}"
+  fi
+  [[ -n "$connect_proxy_from" ]] && cleanup_args+=(-e STF_CONNECT_PROXY_FROM="${connect_proxy_from}")
   MCLOUD_CA_PEM="${MCLOUD_CA_PEM:-}" STF_NODE_TOKEN="$MCLOUD_NODE_TOKEN" STF_ZMQ_CURVE_SECRET_KEY="$STF_ZMQ_CURVE_SECRET_KEY" \
     ensure_container stf -d \
     --log-driver=local \

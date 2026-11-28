@@ -821,6 +821,15 @@ check_contains "connect_port is the remote debug port" "the remote debug ports o
 echo "demo.zebrunner.farm:7499" > "${WORK}/net/closed"
 check_contains "a missing relay tells the setting of mcloud" "ADB_RELAY=true of .env of mcloud" "$(doctor_run)"
 : > "${WORK}/net/closed"
+check_contains "the relay needs the address of the server for the allowlist" \
+  "the adb relay of mcloud sends the address of the user in a PROXY protocol header, taken from STF_CONNECT_PROXY_FROM only" "$(doctor_run)"
+echo "STF_CONNECT_PROXY_FROM: 192.168.50.2" >> "$vars"
+check_not_contains "with STF_CONNECT_PROXY_FROM" "STF_CONNECT_PROXY_FROM only" "$(doctor_run)"
+sed -i.bak '/^STF_CONNECT_PROXY_FROM:/d' "$vars" && rm -f "${vars}.bak"
+echo "STF_CONNECT_ALLOWLIST: false" >> "$vars"
+check_not_contains "nor with the allowlist off" "STF_CONNECT_PROXY_FROM only" "$(doctor_run)"
+sed -i.bak '/^STF_CONNECT_ALLOWLIST:/d' "$vars" && rm -f "${vars}.bak"
+check_not_contains "Linux: no warning of Docker Desktop" "Docker Desktop shows its own address" "$(doctor_run)"
 cp "${WORK}/vars.joined" "$vars"
 chmod 600 "$vars"
 
@@ -874,6 +883,12 @@ check_contains "the simulators as the user of the deploy are a warning" \
   "the simulators run as the user of the deploy $(whoami): their apps under test read the secrets of this host" "$(doctor_run_macos)"
 sed -i.bak '/^SIMULATOR_USER:/d' "$vars" && rm -f "${vars}.bak"
 check_not_contains "Linux: no check of the simulators" "iOS simulators" "$(doctor_run)"
+printf '%s\n' "id=emu1|os=android|name=Emu|location=loc|appium_port=7471|adb_port=7472|min_port=7475|max_port=7480|connection=android-sim|wda_file=/dev/null|wda_bundleid=x|address=host:5557|wda_port=|mjpeg_port=|connect_port=" > "${WORK}/devices.txt"
+check_contains "macOS: Docker Desktop hides the address of the users from the allowlist" \
+  "Docker Desktop shows its own address to the device containers instead of the users" "$(doctor_run_macos)"
+echo "STF_CONNECT_ALLOW: 192.168.65.1" >> "$vars"
+check_not_contains "macOS: with STF_CONNECT_ALLOW" "Docker Desktop shows its own address" "$(doctor_run_macos)"
+sed -i.bak '/^STF_CONNECT_ALLOW:/d' "$vars" && rm -f "${vars}.bak"
 rm -f "${WORK}/devices.txt" "${WORK}/simulators.json" "${WORK}/users" "${WORK}/bin/ssh" "${WORK}/bin/id"
 
 # the WireGuard tunnel to MCloud (README.md#wireguard-tunnel): wg shows the time of the last handshake of
