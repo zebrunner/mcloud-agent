@@ -560,6 +560,9 @@ for role in devices mac-devices; do
   stf="$(run_args device-WiFi-192.168.1.50-stf)"
   check_not_contains "${role}: a public CA: STF gets no certificate of MCloud" "MCLOUD_CA_PEM" "$stf"
   check_not_contains "${role}: STF verifies the certificate of MCloud by default" "NODE_TLS_REJECT_UNAUTHORIZED" "$stf"
+  appium="$(run_args device-WiFi-192.168.1.50-appium)"
+  check_not_contains "${role}: a public CA: appium gets no certificate of MCloud" "MCLOUD_CA_PEM" "$appium"
+  check_not_contains "${role}: appium verifies the certificate of MCloud by default" "STF_TLS_INSECURE" "$appium"
   pem=$'-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----'
   render_farm "$role" "${WORK}/farm-${role}.env" --extra-vars "{\"common_farm_tls\": {\"stdout\": \"${pem//$'\n'/\\n}\"}}" || exit 1
   sed -i.bak "s|^MCLOUD_DEVICES=.*|MCLOUD_DEVICES=${WORK}/devices.txt|" "${WORK}/farm-${role}.env"
@@ -570,12 +573,21 @@ for role in devices mac-devices; do
   # the log of the environment has one line per call: the first line of the PEM
   check_contains "${role}: the certificate is in the environment of docker" "|MCLOUD_CA_PEM=-----BEGIN CERTIFICATE-----" \
     "$(run_env device-WiFi-192.168.1.50-stf)"
+  check_contains "${role}: appium trusts the pinned certificate of MCloud for STF_API_URL" "|-e|MCLOUD_CA_PEM|" \
+    "$(run_args device-WiFi-192.168.1.50-appium)"
+  check_contains "${role}: the certificate is in the environment of docker of appium" \
+    "|MCLOUD_CA_PEM=-----BEGIN CERTIFICATE-----" "$(run_env device-WiFi-192.168.1.50-appium)"
   render_farm "$role" "${WORK}/farm-${role}.env" --extra-vars "STF_TLS_INSECURE=true" || exit 1
   sed -i.bak "s|^MCLOUD_DEVICES=.*|MCLOUD_DEVICES=${WORK}/devices.txt|" "${WORK}/farm-${role}.env"
   setup_case
   farm "$role" start WiFi > /dev/null
   check_contains "${role}: STF_TLS_INSECURE: STF does not verify the certificate" "|-e|NODE_TLS_REJECT_UNAUTHORIZED=0|" \
     "$(run_args device-WiFi-192.168.1.50-stf)"
+  appium="$(run_args device-WiFi-192.168.1.50-appium)"
+  check_contains "${role}: STF_TLS_INSECURE: appium does not verify the certificate of STF_API_URL" \
+    "|-e|STF_TLS_INSECURE=true|" "$appium"
+  check_not_contains "${role}: STF_TLS_INSECURE: appium verifies its other requests (the downloads of the apps)" \
+    "NODE_TLS_REJECT_UNAUTHORIZED" "$appium"
   # the peer filter of the connectors (CONNECTOR_PEER_FILTER, README.md#docker-network)
   render_farm "$role" "${WORK}/farm-${role}.env" || exit 1
   sed -i.bak "s|^MCLOUD_DEVICES=.*|MCLOUD_DEVICES=${WORK}/devices.txt|" "${WORK}/farm-${role}.env"
@@ -617,15 +629,15 @@ for role in devices mac-devices; do
     sed -i.bak "s|^MCLOUD_DEVICES=.*|MCLOUD_DEVICES=${WORK}/devices.txt|" "${WORK}/farm-${role}.env"
     setup_case
     farm "$role" start WiFi > /dev/null
-    if [[ "$expected" == yes ]]; then
-      check_contains "${role}: ${protocol}, a ${certificate} certificate: STF sends the node token to the pinned key only" \
-        "|-e|MCLOUD_TLS_PIN=${tls_pin}|" "$(run_args device-WiFi-192.168.1.50-stf)"
-    else
-      check_not_contains "${role}: ${protocol}, a ${certificate} certificate: no pin for STF" "MCLOUD_TLS_PIN" \
-        "$(run_args device-WiFi-192.168.1.50-stf)"
-    fi
-    check_not_contains "${role}: ${protocol}, a ${certificate} certificate: appium gets no pin" "MCLOUD_TLS_PIN" \
-      "$(run_args device-WiFi-192.168.1.50-appium)"
+    for container in stf appium; do
+      if [[ "$expected" == yes ]]; then
+        check_contains "${role}: ${protocol}, a ${certificate} certificate: ${container} sends the node token to the pinned key only" \
+          "|-e|MCLOUD_TLS_PIN=${tls_pin}|" "$(run_args "device-WiFi-192.168.1.50-${container}")"
+      else
+        check_not_contains "${role}: ${protocol}, a ${certificate} certificate: no pin for ${container}" "MCLOUD_TLS_PIN" \
+          "$(run_args "device-WiFi-192.168.1.50-${container}")"
+      fi
+    done
   done
 
   render_farm "$role" "${WORK}/farm-${role}.env" || exit 1
