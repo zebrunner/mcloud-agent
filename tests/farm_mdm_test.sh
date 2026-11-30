@@ -349,6 +349,56 @@ check "an agent without the staged form then fails" "1" "$?"
 check_contains "with the reason" "the agent has no staged release" "$output"
 no_secret_in_args "the staged form"
 
+section "Android: the secret of the device"
+DEVICE_SECRET="device-secret-9876543210"
+# mcloud-mdm with MDM_ANDROID_DEVICE_KEY: the forms of the secret of the device and of the shared secret
+device_answer() {
+  printf '%s\n' \
+    "staged_device={\"deviceId\":\"R28M1384YQY\",\"secret\":\"${DEVICE_SECRET}\",\"token\":\"${DEVICE_SECRET}\",\"auth\":\"device\",\"legacyToken\":\"${SECRET}\"}" \
+    "command_device=content call --uri content://com.hmdm.launcher.mcloud --method setup --extra secret:s:${DEVICE_SECRET} --extra auth:s:device" \
+    "staged={\"deviceId\":\"R28M1384YQY\",\"secret\":\"${SECRET}\",\"token\":\"${SECRET}\"}" \
+    "command=content call --uri content://com.hmdm.launcher.mcloud --method setup --extra secret:s:${SECRET}"
+}
+setup_case
+device_answer > "${WORK}/curl_body"
+mdm "$LINUX" enroll Galaxy > /dev/null
+script="$(cat "${WORK}/run_stdin.log")"
+check_contains "the script has the staged form of the secret of the device" "staged_device='{\"deviceId\":\"R28M1384YQY\",\"secret\":\"${DEVICE_SECRET}\"" "$script"
+check_contains "and its argument form" "command_device='content call --uri content://com.hmdm.launcher.mcloud --method setup --extra secret:s:${DEVICE_SECRET}" "$script"
+output="$(run_script "$script" 30 pin,staged,device)"
+check "an agent with the feature device: the setup succeeds" "0" "$?"
+check_contains "with the secret of the device on the stdin of content write" "\"secret\":\"${DEVICE_SECRET}\"" "$(cat "${WORK}/adb_stdin.log")"
+check_contains "it says so" "the setup with the secret of the device" "$output"
+check_not_contains "no secret in a command line of the device" "secret:s:" "$(cat "${WORK}/adb.log")"
+run_script "$script" 30 pin,staged > /dev/null
+check_contains "an agent without the feature device keeps the shared secret" "\"secret\":\"${SECRET}\"" "$(cat "${WORK}/adb_stdin.log")"
+check_not_contains "and never gets the secret of the device" "$DEVICE_SECRET" "$(cat "${WORK}/adb_stdin.log" "${WORK}/adb.log")"
+run_script "$script" 27 pin,staged,device > /dev/null
+check_contains "Android 8 with the feature device: the argument form of the secret of the device" "secret:s:${DEVICE_SECRET} --extra auth:s:device" "$(cat "${WORK}/adb.log")"
+no_secret_in_args "the secret of the device"
+check_not_contains "the secret of the device is no argument" "$DEVICE_SECRET" "$(
+  calls curl
+  calls docker
+)"
+# MDM_ANDROID_SHARED_SECRET_ALLOWED=false: the forms of the secret of the device only
+setup_case
+device_answer | grep '_device=' > "${WORK}/curl_body"
+mdm "$LINUX" release Galaxy > /dev/null
+script="$(cat "${WORK}/run_stdin.log")"
+check "no form of the shared secret" "staged=''|command=''" "$(grep '^staged=' <<< "$script")|$(grep '^command=' <<< "$script")"
+run_script "$script" 30 pin,staged,device > /dev/null
+check_contains "an agent with the feature device is released with the secret of its device" "\"token\":\"${DEVICE_SECRET}\"" "$(cat "${WORK}/adb_stdin.log")"
+output="$(run_script "$script" 30 pin,staged)"
+check "an agent without the feature device then fails" "1" "$?"
+check_contains "with the reason" "no secret of the device (the agent 6.40.2-mcloud+" "$output"
+setup_case
+printf 'staged_device={"token":"x'"'"'y"}\n' > "${WORK}/curl_body"
+check_contains "a quote in the staged form of the device is refused" "An unexpected answer of the MDM" "$(mdm "$LINUX" release Galaxy)"
+setup_case
+printf 'command_device=rm -rf /\n' > "${WORK}/curl_body"
+check_contains "a command of the device that is no content call is refused" "An unexpected answer of the MDM" "$(mdm "$LINUX" release Galaxy)"
+check "nothing runs then" "" "$(calls docker | grep '^run|')"
+
 section "Android on macOS"
 setup_case
 mdm "$MACOS" enroll Galaxy > /dev/null
