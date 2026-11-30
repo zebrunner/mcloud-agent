@@ -551,11 +551,21 @@ create_containers() {
   # public CA; STF_TLS_INSECURE: no verification; STF_TLS_PINNED (the deploy decides it: STF_TLS_PIN and a self-signed or
   # private-CA certificate): STF sends the node token to the pinned TLS key of the join string only (MCLOUD_TLS_PIN,
   # whatever the chain, the name and NODE_TLS_REJECT_UNAUTHORIZED); none for a public CA, a renewal with a new key works
-  local tls_args=()
-  [[ -n "${MCLOUD_CA_PEM:-}" ]] && tls_args+=(-e MCLOUD_CA_PEM)
-  [[ "${STF_TLS_INSECURE:-false}" == "true" ]] && tls_args+=(-e NODE_TLS_REJECT_UNAUTHORIZED=0)
+  # appium sends the node token to STF_API_URL with the same trust (README.md#tls-of-mcloud): the pin and the certificate
+  # of MCloud, STF_TLS_INSECURE for its requests to STF only (NODE_TLS_REJECT_UNAUTHORIZED would turn the verification of
+  # its downloads of the apps off too)
+  local tls_args=() appium_tls_args=()
+  if [[ -n "${MCLOUD_CA_PEM:-}" ]]; then
+    tls_args+=(-e MCLOUD_CA_PEM)
+    appium_tls_args+=(-e MCLOUD_CA_PEM)
+  fi
+  if [[ "${STF_TLS_INSECURE:-false}" == "true" ]]; then
+    tls_args+=(-e NODE_TLS_REJECT_UNAUTHORIZED=0)
+    appium_tls_args+=(-e STF_TLS_INSECURE=true)
+  fi
   if [[ "${STF_TLS_PINNED:-false}" == "true" && "$PUBLIC_IP_PROTOCOL" == "https" && -n "${MCLOUD_TLS_PIN:-}" ]]; then
     tls_args+=(-e MCLOUD_TLS_PIN="$MCLOUD_TLS_PIN")
+    appium_tls_args+=(-e MCLOUD_TLS_PIN="$MCLOUD_TLS_PIN")
   fi
   # the cleanup between the uses (README.md#cleanup): the settings of this host only, otherwise the defaults of the
   # image; an empty -e would replace the default of the image
@@ -596,9 +606,9 @@ create_containers() {
 
   # APPIUM_RELAXED_SECURITY: the insecure features of Appium for every session, README.md#appium-security; STF_API_URL:
   # appium of both platforms moves the device to Unhealthy in STF on the errors of the device, with the node token of
-  # the host (NODE_REGISTRATION_TOKEN, no access token of an admin of STF); DEVICE_LOCATION: the recording card of the
-  # videos; the secrets in the environment of docker, as of STF
-  NODE_REGISTRATION_TOKEN="$MCLOUD_NODE_TOKEN" ensure_container appium -itd \
+  # the host (NODE_REGISTRATION_TOKEN, no access token of an admin of STF) and the TLS trust of STF (appium_tls_args);
+  # DEVICE_LOCATION: the recording card of the videos; the secrets in the environment of docker, as of STF
+  MCLOUD_CA_PEM="${MCLOUD_CA_PEM:-}" NODE_REGISTRATION_TOKEN="$MCLOUD_NODE_TOKEN" ensure_container appium -itd \
     "${platform_args[@]+"${platform_args[@]}"}" \
     -m 1g \
     --log-driver=local \
@@ -634,6 +644,7 @@ create_containers() {
     -e ADB_SHELL="${APPIUM_ADB_SHELL:-true}" \
     -e CHROMEDRIVER_AUTODOWNLOAD="${APPIUM_CHROMEDRIVER_AUTODOWNLOAD:-true}" \
     -e STF_API_URL="${STF_API_URL}" \
+    "${appium_tls_args[@]+"${appium_tls_args[@]}"}" \
     "${appium_tail_args[@]+"${appium_tail_args[@]}"}" \
     "${APPIUM_IMAGE}:${APPIUM_VERSION}" || return 1
 
