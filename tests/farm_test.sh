@@ -430,6 +430,16 @@ check_contains "USB android of macOS is the forwarded device of the connector" "
   "$(run_args device-Galaxy-R28M1384YQY-stf)"
 check_contains "appium of macOS android uses the adb server of the connector" "|ADB_SERVER_SOCKET=tcp:connector:5037|" \
   "$(run_args device-Galaxy-R28M1384YQY-appium)"
+# Docker Desktop shows its own address for every user: the allowlist of the remote debug is off by default on macOS
+check_contains "macOS: the allowlist of the remote debug is off by default" "|-e|STF_CONNECT_ALLOWLIST=false|" \
+  "$(run_args device-Galaxy-R28M1384YQY-stf)"
+setup_case
+echo '"USB Serial Number" = "R28M1384YQY"' > "${WORK}/usb"
+cp "${WORK}/farm-mac-devices.env" "${WORK}/farm-mac-devices.env.orig"
+printf "STF_CONNECT_ALLOW='192.168.65.1'\n" >> "${WORK}/farm-mac-devices.env"
+farm mac-devices start Galaxy > /dev/null
+mv "${WORK}/farm-mac-devices.env.orig" "${WORK}/farm-mac-devices.env"
+check_not_contains "macOS: STF_CONNECT_ALLOW keeps the allowlist on" "STF_CONNECT_ALLOWLIST" "$(run_args device-Galaxy-R28M1384YQY-stf)"
 
 setup_case
 farm mac-devices start WiFi > /dev/null
