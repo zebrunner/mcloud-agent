@@ -143,13 +143,17 @@ mdm_with_device_free() {
   return "$status"
 }
 
-# mdm_android_script <adb setup|release command> <action> [<staged JSON>]: the script of the one-shot Android
-# connector; with the JSON the staged form of an agent that has it (the secret on the stdin of content write, printf is
-# a builtin), else the command (the argument form); both go to the container in the script on its stdin
+# mdm_android_script <adb setup|release command> <action> [<staged JSON>] [<staged JSON of the device secret>]
+# [<command of the device secret>]: the script of the one-shot Android connector; with the JSON the staged form of an
+# agent that has it (the secret on the stdin of content write, printf is a builtin), else the command (the argument
+# form); the forms of the secret of the device for an agent with the feature device; all of them go to the container
+# in the script on its stdin
 mdm_android_script() {
   local command="$1"
   local action="$2"
   local staged="${3:-}"
+  local staged_device="${4:-}"
+  local command_device="${5:-}"
   local serial="$dev_udid"
   local path="setup"
   [[ "$action" == "enroll" ]] || path="release"
@@ -157,6 +161,8 @@ mdm_android_script() {
   echo "s='${serial}'"
   echo "staged='${staged}'"
   echo "command='${command}'"
+  echo "staged_device='${staged_device}'"
+  echo "command_device='${command_device}'"
   # Linux: the adb server of the container with the adb key of the farm; macOS: the adb server of the host
   if [[ "$FARM_OS" != "macos" ]]; then
     echo "adb start-server > /dev/null 2>&1"
@@ -211,22 +217,41 @@ EOF
   fi
 }
 
-# mdm_android_apply <setup|release>: the part of the script that sets the agent up or releases it: the staged form when
-# the MDM gave it, the agent lists the feature staged in its status and Android has content write (9+), else the
-# argument form; the call must answer a Bundle (the provider prints its errors with the exit status 0)
+# mdm_android_apply <setup|release>: the part of the script that sets the agent up or releases it: with the secret of
+# its device when the agent lists the feature device (6.40.2-mcloud+) and the MDM gave that form, else with the shared
+# secret; the staged form when the MDM gave it, the agent lists the feature staged in its status and Android has
+# content write (9+), else the argument form; the call must answer a Bundle (the provider prints its errors with the
+# exit status 0)
 mdm_android_apply() {
   local path="$1"
   cat << EOF
 sdk="\$(adb -s "\$s" shell getprop ro.build.version.sdk | tr -dc '0-9')"
 status="\$(adb -s "\$s" shell content call --uri content://${MDM_AGENT_PACKAGE}.mcloud --method status | tr -d '\r')"
-if test -n "\$staged" && test "\${sdk:-0}" -ge 28 && printf '%s' "\$status" | grep -q 'features=[a-z,]*staged'; then
+can_stage=""
+if test "\${sdk:-0}" -ge 28 && printf '%s' "\$status" | grep -q 'features=[a-z,]*staged'; then
+  can_stage=1
+fi
+if ! printf '%s' "\$status" | grep -q 'features=[a-z,]*device'; then
+  staged_device=""
+  command_device=""
+fi
+if test -n "\$staged_device" && test -n "\$can_stage"; then
+  echo "  the ${path} with the secret of the device"
+  printf '%s' "\$staged_device" | adb -s "\$s" shell content write --uri content://${MDM_AGENT_PACKAGE}.mcloud/${path}
+  result="\$(adb -s "\$s" shell content call --uri content://${MDM_AGENT_PACKAGE}.mcloud --method ${path})"
+elif test -n "\$command_device"; then
+  echo "  the ${path} with the secret of the device in its arguments (no content write before Android 9)"
+  result="\$(adb -s "\$s" shell "\$command_device")"
+elif test -n "\$staged" && test -n "\$can_stage"; then
   printf '%s' "\$staged" | adb -s "\$s" shell content write --uri content://${MDM_AGENT_PACKAGE}.mcloud/${path}
   result="\$(adb -s "\$s" shell content call --uri content://${MDM_AGENT_PACKAGE}.mcloud --method ${path})"
 elif test -n "\$command"; then
   echo "  the agent has no staged ${path} (a new agent, Android 9+): the secret goes in its arguments"
   result="\$(adb -s "\$s" shell "\$command")"
 else
-  echo "  the agent has no staged ${path} (a new agent, Android 9+) and the MDM gives no other (MDM_ANDROID_LEGACY_SETUP of mcloud-mdm)"
+  echo "  the MDM gives no ${path} this agent takes: the agent has no staged ${path} (a new agent, Android 9+;"
+  echo "  MDM_ANDROID_LEGACY_SETUP of mcloud-mdm) or no secret of the device (the agent 6.40.2-mcloud+;"
+  echo "  MDM_ANDROID_SHARED_SECRET_ALLOWED of mcloud-mdm): ./zebrunner.sh mdm enroll installs the agent of the MDM"
   exit 1
 fi
 case "\$result" in
@@ -240,20 +265,38 @@ EOF
 }
 
 # mdm_android_answer <answer of the MDM>: MDM_STAGED (the JSON of the staged form) and MDM_COMMAND (the adb shell
-# command of the argument form) of an answer to staged=1 (staged=, command=), or the single command of an older MDM;
-# anything else, or a quote (they go into single quotes of the script), is refused
+# command of the argument form) of an answer to staged=1 (staged=, command=), MDM_STAGED_DEVICE and
+# MDM_COMMAND_DEVICE of the secret of the device (staged_device=, command_device=: mcloud-mdm with
+# MDM_ANDROID_DEVICE_KEY), or the single command of an older MDM; anything else, or a quote (they go into single quotes
+# of the script), is refused
 MDM_STAGED=""
 MDM_COMMAND=""
+MDM_STAGED_DEVICE=""
+MDM_COMMAND_DEVICE=""
 mdm_android_answer() {
   local answer="$1"
   MDM_STAGED="$(sed -n 's/^staged=//p' <<< "$answer" | head -n 1)"
   MDM_COMMAND="$(sed -n 's/^command=//p' <<< "$answer" | head -n 1)"
-  if [[ -z "$MDM_STAGED" && -z "$MDM_COMMAND" ]]; then
+  MDM_STAGED_DEVICE="$(sed -n 's/^staged_device=//p' <<< "$answer" | head -n 1)"
+  MDM_COMMAND_DEVICE="$(sed -n 's/^command_device=//p' <<< "$answer" | head -n 1)"
+  if [[ -z "$MDM_STAGED" && -z "$MDM_COMMAND" && -z "$MDM_STAGED_DEVICE" && -z "$MDM_COMMAND_DEVICE" ]]; then
     MDM_COMMAND="$(head -n 1 <<< "$answer")"
   fi
-  if [[ -n "$MDM_COMMAND" && ("$MDM_COMMAND" != "content call "* || "$MDM_COMMAND" == *"'"*) ]] ||
-    [[ -n "$MDM_STAGED" && ("$MDM_STAGED" != "{"*"}" || "$MDM_STAGED" == *"'"*) ]] ||
-    [[ -z "$MDM_STAGED" && -z "$MDM_COMMAND" ]]; then
+  local command
+  local staged
+  for command in "$MDM_COMMAND" "$MDM_COMMAND_DEVICE"; do
+    if [[ -n "$command" && ("$command" != "content call "* || "$command" == *"'"*) ]]; then
+      ui_fail "An unexpected answer of the MDM"
+      return 1
+    fi
+  done
+  for staged in "$MDM_STAGED" "$MDM_STAGED_DEVICE"; do
+    if [[ -n "$staged" && ("$staged" != "{"*"}" || "$staged" == *"'"*) ]]; then
+      ui_fail "An unexpected answer of the MDM"
+      return 1
+    fi
+  done
+  if [[ -z "$MDM_STAGED" && -z "$MDM_COMMAND" && -z "$MDM_STAGED_DEVICE" && -z "$MDM_COMMAND_DEVICE" ]]; then
     ui_fail "An unexpected answer of the MDM"
     return 1
   fi
@@ -279,7 +322,7 @@ mdm_android() {
     env_args=(-e ADB_SERVER_SOCKET="tcp:${ADB_SERVER_SOCKET_ADDRESS:-host.docker.internal:5037}")
   fi
   mdm_usb_args
-  mdm_android_script "$MDM_COMMAND" "$action" "$MDM_STAGED" | mdm_one_shot "${ANDROID_CONNECTOR_IMAGE}:${ANDROID_CONNECTOR_VERSION}" \
+  mdm_android_script "$MDM_COMMAND" "$action" "$MDM_STAGED" "$MDM_STAGED_DEVICE" "$MDM_COMMAND_DEVICE" | mdm_one_shot "${ANDROID_CONNECTOR_IMAGE}:${ANDROID_CONNECTOR_VERSION}" \
     "${MDM_USB_ARGS[@]+"${MDM_USB_ARGS[@]}"}" "${env_args[@]+"${env_args[@]}"}" \
     -v mcloud-key-volume:/root/.android -v "${work}:/mdm:ro"
 }
