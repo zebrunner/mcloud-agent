@@ -25,6 +25,15 @@ STF_PROVIDER_CLEANUP: ''
 CLEANUP_KEEP_PACKAGES: ''
 # the networks the port forwards of the users of STF may reach from this host besides the public addresses (README.md#port-forwarding)
 STF_FORWARD_ALLOW: ''
+# the remote debug of the Android devices (adb connect of STF, README.md#remote-debug): empty keeps the default of STF
+# (true): TLS (adb of platform-tools 30 or later) and the allowlist of the addresses of the user who holds the device
+STF_CONNECT_TLS: ''
+STF_CONNECT_ALLOWLIST: ''
+# the networks the remote debug always takes besides the addresses of the user, CIDRs or addresses separated by commas
+STF_CONNECT_ALLOW: ''
+# the address of the adb relay of MCloud as this host sees it (the relay sends the address of the user in a PROXY
+# protocol header); empty: WG_SERVER_ADDRESS with the WireGuard tunnel, none without it
+STF_CONNECT_PROXY_FROM: ''
 
 # Optimized app verifications for AppCenter and AWS S3 storages
 APPIUM_APP_FETCH_RETRIES: 2
