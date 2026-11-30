@@ -568,7 +568,13 @@ create_containers() {
   # takes, the adb relay of MCloud whose PROXY protocol header has the address of the user (MCloud in the tunnel by
   # default); empty: the defaults of STF
   [[ -n "${STF_CONNECT_TLS:-}" ]] && cleanup_args+=(-e STF_CONNECT_TLS="${STF_CONNECT_TLS}")
-  [[ -n "${STF_CONNECT_ALLOWLIST:-}" ]] && cleanup_args+=(-e STF_CONNECT_ALLOWLIST="${STF_CONNECT_ALLOWLIST}")
+  local connect_allowlist="${STF_CONNECT_ALLOWLIST:-}"
+  # macOS: Docker Desktop shows its own address to the containers for every connection, the allowlist would refuse every
+  # user: off by default there (the adb keys and TLS stay), unless STF_CONNECT_ALLOW has the address
+  if [[ -z "$connect_allowlist" && -z "${STF_CONNECT_ALLOW:-}" && "$FARM_OS" == "macos" ]]; then
+    connect_allowlist=false
+  fi
+  [[ -n "$connect_allowlist" ]] && cleanup_args+=(-e STF_CONNECT_ALLOWLIST="${connect_allowlist}")
   [[ -n "${STF_CONNECT_ALLOW:-}" ]] && cleanup_args+=(-e STF_CONNECT_ALLOW="${STF_CONNECT_ALLOW}")
   local connect_proxy_from="${STF_CONNECT_PROXY_FROM:-}"
   if [[ -z "$connect_proxy_from" && "${WG_ENABLED:-false}" == "true" ]]; then

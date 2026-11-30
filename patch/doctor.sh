@@ -676,8 +676,13 @@ doctor_remote_allowlist() {
   [[ -n "$3" && "$(setting STF_CONNECT_ALLOWLIST)" != "false" ]] || return 0
   local fix="then ./zebrunner.sh ansible and zebrunner-farm restart (README.md#remote-debug)"
   if [[ "$(uname)" == "Darwin" && -z "$(setting STF_CONNECT_ALLOW)" ]]; then
-    doctor_warn "Docker Desktop shows its own address to the device containers instead of the users: the remote debug of STF (the addresses of the user only) refuses every connection" \
-      "set STF_CONNECT_ALLOW to that address (192.168.65.1 by default, the log of the device container names it) or STF_CONNECT_ALLOWLIST: false (the adb keys and TLS stay), ${fix}"
+    if [[ -z "$(setting STF_CONNECT_ALLOWLIST)" ]]; then
+      doctor_warn "Docker Desktop shows its own address to the device containers instead of the users: the allowlist of the remote debug of STF is off on macOS by default, any address that has an adb key of the user connects (over TLS)" \
+        "STF_CONNECT_ALLOW with the networks of the users and of Docker Desktop (192.168.65.1 by default) keeps it on, ${fix}"
+    else
+      doctor_warn "Docker Desktop shows its own address to the device containers instead of the users: the remote debug of STF (the addresses of the user only) refuses every connection" \
+        "set STF_CONNECT_ALLOW to that address (192.168.65.1 by default, the log of the device container names it) or STF_CONNECT_ALLOWLIST: false (the adb keys and TLS stay), ${fix}"
+    fi
   fi
   if [[ -n "$1" && "$1" != "$2" && -z "$(setting STF_CONNECT_PROXY_FROM)" && "$(setting WG_ENABLED)" != "true" ]]; then
     doctor_warn "the adb relay of mcloud sends the address of the user in a PROXY protocol header, taken from STF_CONNECT_PROXY_FROM only: it is empty, the remote debug refuses the relayed connections" \
