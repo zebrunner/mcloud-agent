@@ -469,6 +469,9 @@ create_containers() {
     if [[ "$DDI_ENABLED" != "false" && "$dev_connection" != "ios-sim" && -d "$ddi_dir" ]]; then
       ddi_args=(-v "${ddi_dir}:/opt/zebrunner/ddi:ro")
     fi
+    if [[ "${DDI_DOWNLOAD:-true}" == "false" && "$dev_connection" != "ios-sim" ]]; then
+      ddi_args+=(-e DDI_DOWNLOAD=false)
+    fi
 
     # the address WebDriverAgent listens on (WDA_BIND_ADDRESS of the connector), its default by the connection without it
     local bind_args=()

@@ -101,8 +101,10 @@ S3_REGION:
 
 # [OPTIONAL] iOS: the Developer Disk Images the connectors mount (README.md#developer-disk-images): the deploy of a host
 # with iOS devices clones DDI_REPO at DDI_VERSION (a branch or a tag) into DDI_DIR, DeveloperDiskImages of the agent
-# folder by default; DDI_ENABLED: false leaves the images to the download of the connector
+# folder by default; DDI_ENABLED: false leaves the images to the download of the connector; DDI_DOWNLOAD: false forbids
+# that download (go-ios from a third-party GitHub repository): a device without its image in DDI_DIR does not start
 # DDI_ENABLED: true
+# DDI_DOWNLOAD: true
 # DDI_REPO: https://github.com/zebrunner/DeveloperDiskImage.git
 # DDI_VERSION: main
 # DDI_DIR: /opt/DeveloperDiskImages
