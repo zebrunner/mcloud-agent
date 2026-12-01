@@ -1299,6 +1299,15 @@ for role in devices mac-devices; do
   sed -i.bak "s|^MCLOUD_DEVICES=.*|MCLOUD_DEVICES=${WORK}/devices.txt|" "${WORK}/farm-${role}.env"
   check_contains "${role}: DDI_ENABLED false is lower case" "DDI_ENABLED=false" "$(cat "${WORK}/farm-${role}.env")"
   check "${role}: DDI_ENABLED false mounts nothing" "" "$(ddi_mount "$role" iPhone_8_Plus "$IPHONE")"
+  check_contains "${role}: the download of the DDI is on by default" $'\n'"DDI_DOWNLOAD=true"$'\n' $'\n'"$(cat "${WORK}/farm-${role}.env")"$'\n'
+  check_not_contains "${role}: by default the connector gets no DDI_DOWNLOAD" "DDI_DOWNLOAD" "$(run_args "${IPHONE}-connector")"
+  render_farm "$role" "${WORK}/farm-${role}.env" --extra-vars '{"DDI_DOWNLOAD": false}' --extra-vars "DDI_DIR=${WORK}/ddi" || exit 1
+  sed -i.bak "s|^MCLOUD_DEVICES=.*|MCLOUD_DEVICES=${WORK}/devices.txt|" "${WORK}/farm-${role}.env"
+  check_contains "${role}: DDI_DOWNLOAD false is lower case" "DDI_DOWNLOAD=false" "$(cat "${WORK}/farm-${role}.env")"
+  ddi_mount "$role" iPhone_8_Plus "$IPHONE" > /dev/null
+  check_contains "${role}: DDI_DOWNLOAD false is passed to the iOS connector" "|-e|DDI_DOWNLOAD=false|" "$(run_args "${IPHONE}-connector")"
+  ddi_mount "$role" WiFi device-WiFi-192.168.1.50 > /dev/null
+  check_not_contains "${role}: the Android connector gets no DDI_DOWNLOAD" "DDI_DOWNLOAD" "$(run_args "device-WiFi-192.168.1.50-connector")"
 done
 render_farm mac-devices "${WORK}/farm-mac-devices.env" --extra-vars "DDI_DIR=${WORK}/ddi" || exit 1
 sed -i.bak "s|^MCLOUD_DEVICES=.*|MCLOUD_DEVICES=${WORK}/devices.txt|" "${WORK}/farm-mac-devices.env"
