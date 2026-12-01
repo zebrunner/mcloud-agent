@@ -192,6 +192,11 @@ else
   echo "  the agent becomes the device owner (Android refuses it with an account or a second user on the device)"
   adb -s "\$s" shell dpm set-device-owner ${MDM_AGENT_ADMIN}
 fi
+# the settings the device owner cannot set (the battery limit of Samsung, the power menu guard): a development
+# permission adb grants; an agent before 6.40.4-mcloud has not requested it
+if adb -s "\$s" shell pm grant ${MDM_AGENT_PACKAGE} android.permission.WRITE_SECURE_SETTINGS > /dev/null 2>&1; then
+  echo "  WRITE_SECURE_SETTINGS granted"
+fi
 EOF
     mdm_android_apply "$path"
     cat << EOF
