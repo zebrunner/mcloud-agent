@@ -60,6 +60,11 @@ complete_words() {
       printf '%s\n' status enable disable
     fi
     ;;
+  backup)
+    if [[ "$current" == -* ]]; then
+      printf '%s\n' --help -y --yes
+    fi
+    ;;
   mdm)
     if [[ "$index" -eq 2 ]]; then
       if [[ "$current" == -* ]]; then
@@ -1007,6 +1012,7 @@ command_args() {
   migrate) echo "[files...]" ;;
   ansible) echo "[devices] [args...]" ;;
   autostart) echo "[status|enable|disable]" ;;
+  backup) echo "[-y|--yes]" ;;
   mdm) echo "<status|enroll|release|supervise> [devices...] [options]" ;;
   help) echo "[command]" ;;
   completion) echo "bash|zsh" ;;
@@ -1032,7 +1038,7 @@ echo_help() {
   ui_help_cmd version "" "Version of MCloud Agent components"
 
   ui_help_group "Maintain"
-  ui_help_cmd backup "" "Backup MCloud Agent setup"
+  ui_help_cmd backup "$(command_args backup)" "Backup MCloud Agent setup; with BACKUP_AGE_RECIPIENTS also an encrypted archive of the secrets of this host"
   ui_help_cmd restore "" "Restore MCloud Agent setup"
   ui_help_cmd shutdown "" "Stop and remove MCloud Agent containers, clear volumes and environment"
 
@@ -1116,8 +1122,10 @@ command_help() {
     readme="run-ansible-playbook"
     ;;
   backup)
-    help_text "Saves config/settings.yml and config/devices.yml into a private folder backup/bak_<date>_<id>; it asks first."
-    readme="settings"
+    help_text "Saves config/settings.yml and config/devices.yml into a private folder backup/bak_<date>_<id>; it asks first. With the age recipients of BACKUP_AGE_RECIPIENTS of config/settings.yml it also writes the encrypted archive of the secrets of this host (the settings, the devices, the supervision identity, the adb key and the pair records of the devices) to backup/encrypted/mcloud-agent-<host>-<time>.tar.age with its .sha256, keeps the newest BACKUP_KEEP (7) ones and uploads nothing; it exits with 1 when that archive is not made."
+    ui_help_group "Options"
+    ui_help_cmd "-y, --yes" "" "No question, e.g. for a script"
+    readme="encrypted-backup"
     ;;
   restore)
     help_text "Brings config/ back from a folder of backup/: it asks first, then for the name of the folder. A backup of an earlier version goes to config/ with ./zebrunner.sh migrate."
@@ -1300,7 +1308,7 @@ help)
     status "$2"
     ;;
   backup)
-    backup
+    backup "${@:2}"
     ;;
   restore)
     restore
