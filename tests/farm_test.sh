@@ -1847,7 +1847,9 @@ case "$1 $2" in
     ;;
   "network create")
     subnet="$6"
-    if [[ "$subnet" == "$overlap" || "$overlap" == "all" ]] || ! mkdir "${nets}/.${subnet//\//_}" 2> /dev/null; then
+    # the reservation of the subnet: a file created with O_EXCL (noclobber of bash); not mkdir: the mkdir of uutils
+    # (Ubuntu 26.04) is not atomic, two creates of the same subnet both succeeded
+    if [[ "$subnet" == "$overlap" || "$overlap" == "all" ]] || ! (set -C && : > "${STUB_DIR}/reserved/${subnet//\//_}") 2> /dev/null; then
       echo "Error response from daemon: invalid pool request: Pool overlaps with other one on this address space" >&2
       exit 1
     fi
@@ -1861,8 +1863,8 @@ EOF
 chmod +x "${WORK}/bin/docker"
 # reset_networks: no network of the devices
 reset_networks() {
-  rm -rf "${WORK}/nets" "${WORK}/overlap"
-  mkdir "${WORK}/nets"
+  rm -rf "${WORK}/nets" "${WORK}/reserved" "${WORK}/overlap"
+  mkdir "${WORK}/nets" "${WORK}/reserved"
 }
 # subnets: the subnets of the networks, sorted
 subnets() {
