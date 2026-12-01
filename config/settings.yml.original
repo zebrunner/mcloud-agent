@@ -54,6 +54,14 @@ REMOTE_CONNECT_HOST:
 # MDM_WIFI_PASSWORD:
 # MDM_WIFI_ENCRYPTION: Any
 
+# [OPTIONAL] The encrypted backup of the secrets of this host (README.md#encrypted-backup): with age recipients
+# ./zebrunner.sh backup also writes backup/encrypted/mcloud-agent-<host>-<time>.tar.age (the settings, the devices, the
+# supervision identity, the adb key and the pair records of the devices), only these keys decrypt it: native age keys
+# of age-keygen (age1pq1... or age1...) or ssh-ed25519/ssh-rsa public keys, separated by commas or a YAML list; the
+# private key is kept off this host. The newest BACKUP_KEEP archives are kept. Nothing is uploaded
+# BACKUP_AGE_RECIPIENTS: age1...
+# BACKUP_KEEP: 7
+
 # [OPTIONAL] provider/location name for devices. Use short city name like NYC; mcloud-linux or mcloud-macos by default
 # STF_PROVIDER_NAME: NYC
 

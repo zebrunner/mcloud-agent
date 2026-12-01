@@ -26,6 +26,10 @@ PUBLIC_IP_PORT: 443
 S3_SECRET: 'a#b: c'
 WDA_FILE:
 APPIUM_RELAXED_SECURITY: false
+BACKUP_AGE_RECIPIENTS:
+  - age1first
+  - ssh-ed25519 AAAA second
+BACKUP_KEEP: []
 devices:
   - id: a
 YAML
@@ -36,7 +40,9 @@ check_contains "'#' and ':' in quotes are the value" "S3_SECRET=a#b: c" "$output
 check_contains "an empty value" $'\n'"WDA_FILE="$'\n' $'\n'"${output}"$'\n'
 check_contains "a later file overrides an earlier one" "APPIUM_RELAXED_SECURITY=false" "$output"
 check_contains "an earlier file without an override" "STF_PROVIDER_NAME=mcloud-linux" "$output"
-check_not_contains "no list" "devices=" "$output"
+check_not_contains "no list of mappings" "devices=" "$output"
+check_contains "a list of values is one value, its items separated by ', '" "BACKUP_AGE_RECIPIENTS=age1first, ssh-ed25519 AAAA second" "$output"
+check_contains "an empty list is an empty value" $'\n'"BACKUP_KEEP="$'\n' $'\n'"${output}"$'\n'
 check "an empty file has no settings" "" "$(: > "${WORK}/empty.yml" && settings dump "${WORK}/empty.yml")"
 echo "PUBLIC_IP: [demo" > "${WORK}/invalid.yml"
 check_contains "invalid YAML is an error" "invalid.yml is not valid YAML" "$(settings dump "${WORK}/invalid.yml")"
