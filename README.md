@@ -613,6 +613,7 @@ The connector mounts the Developer Disk Image of the iOS version of the device b
 | Setting | Default | What it is |
 | --- | --- | --- |
 | `DDI_ENABLED` | `true` | `false`: no clone and no mount, the connector downloads the images |
+| `DDI_DOWNLOAD` | `true` | `false`: the connector does not download an image (`DDI_DOWNLOAD=false` of the connector, go-ios downloads from a third-party GitHub repository): a device without its image in `DDI_DIR` does not start, its log says `DDI_DOWNLOAD=false` |
 | `DDI_REPO` | `https://github.com/zebrunner/DeveloperDiskImage.git` | the repository of the images, e.g. a mirror of the network of the host |
 | `DDI_VERSION` | `main` | its branch or tag |
 | `DDI_DIR` | `DeveloperDiskImages` of the agent folder (out of git) | the folder of the clone, an absolute path of its own: every deploy resets it to `DDI_VERSION` |
