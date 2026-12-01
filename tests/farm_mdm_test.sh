@@ -248,6 +248,8 @@ check_contains "its image and the script of its stdin" "|--entrypoint|sh|public.
 check_contains "the script is read whole, then run without the stdin (adb shell reads it)" "|-c|${MDM_RUNNER}" "$run"
 script="$(cat "${WORK}/run_stdin.log")"
 check_contains "the script sets the device owner" "dpm set-device-owner com.hmdm.launcher/.AdminReceiver" "$script"
+check_contains "and grants WRITE_SECURE_SETTINGS (the agent 6.40.4-mcloud+)" \
+  "shell pm grant com.hmdm.launcher android.permission.WRITE_SECURE_SETTINGS" "$script"
 check_contains "the script has the setup of the argument form" "command='content call --uri content://com.hmdm.launcher.mcloud --method setup" "$script"
 check_contains "and of the staged form" "staged='{\"baseUrl\":\"https://mcloud.example.com\",\"deviceId\":\"R28M1384YQY\",\"secret\":" "$script"
 check_contains "the staged form goes on the stdin of content write" \
