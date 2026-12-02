@@ -556,7 +556,7 @@ Every device host has its own clone of the agent and `./zebrunner.sh ansible` de
 
 | Setting of `config/settings.yml` | Default | Description |
 | --- | --- | --- |
-| `BACKUP_AGE_RECIPIENTS` | empty | the age recipients, separated by commas or as a YAML list: native age public keys of `age-keygen`, the post-quantum hybrid `age1pq1...` (age 1.3+) or the classic X25519 `age1...`, and `ssh-ed25519 AAAA...` or `ssh-rsa AAAA...` public keys (a comment after the key is ignored); age does not mix the post-quantum recipients with the classic ones. Empty: the backup of before only. An invalid recipient: the backup of `config/` is made, the encrypted archive is not, the command exits with 1 |
+| `BACKUP_AGE_RECIPIENTS` | empty | the age recipients, separated by commas or as a YAML list: native age public keys of `age-keygen`, the post-quantum hybrid `age1pq1...` (the default of age 1.4+, `-pq` of age 1.3) or the classic X25519 `age1...`, and `ssh-ed25519 AAAA...` or `ssh-rsa AAAA...` public keys (a comment after the key is ignored); age does not mix the post-quantum recipients with the classic ones. Empty: the backup of before only. An invalid recipient: the backup of `config/` is made, the encrypted archive is not, the command exits with 1 |
 | `BACKUP_KEEP` | `7` | the number of the newest encrypted archives of this host kept in the folder (with their `.sha256`), the older ones are removed after a new one; a positive integer, otherwise no archive is made and the command exits with 1 |
 | `ALPINE_IMAGE`, `ALPINE_VERSION` | `alpine`, `3.24.4` | of `versions.yml`: the image of the one-shot containers of the backup: `tar` of the volumes, `age` when the host has none |
 
@@ -586,11 +586,11 @@ The tar is never written to disk in plain text: `patch/backup_tar.py` writes it 
 Make the key pair on a workstation, not on the farm, and keep the private key off the device hosts (e.g. in a password manager, and a second recipient for its loss):
 
 ```bash
-age-keygen -o key.txt
+age-keygen -o key.txt    # age 1.3: age-keygen -pq -o key.txt
 # Public key: age1pq1...
 ```
 
-The public key goes to `BACKUP_AGE_RECIPIENTS`. `age-keygen` of age 1.3+ makes a post-quantum hybrid key (`age1pq1...`, about 2000 characters), the earlier versions and `age-keygen -pq=false` a classic X25519 key (`age1...`, 62 characters); an existing ssh key works too (`ssh-ed25519 AAAA...` of `~/.ssh/id_ed25519.pub`, decrypted with `-i ~/.ssh/id_ed25519`), with classic age keys only. The age of the alpine image (1.3) knows both kinds of the keys.
+The public key goes to `BACKUP_AGE_RECIPIENTS`. `age-keygen` of age 1.4+ makes a post-quantum hybrid key (`age1pq1...`, about 2000 characters; `age-keygen -pq` of age 1.3), age 1.3 and the earlier versions and `age-keygen -pq=false` of age 1.4+ a classic X25519 key (`age1...`, 62 characters); an existing ssh key works too (`ssh-ed25519 AAAA...` of `~/.ssh/id_ed25519.pub`, decrypted with `-i ~/.ssh/id_ed25519`), with classic age keys only. The age of the alpine image (1.3) knows both kinds of the keys.
 
 #### Restore
 
