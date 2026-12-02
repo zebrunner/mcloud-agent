@@ -215,7 +215,7 @@ check_contains "stf gets the forward networks of the host" "|-e|STF_FORWARD_ALLO
 setup_case
 echo "iSerial R28M1384YQY" > "${WORK}/usb"
 cp "${WORK}/farm-devices.env" "${WORK}/farm-devices.env.orig"
-printf "STF_CONNECT_TLS=false\nSTF_CONNECT_ALLOWLIST=true\nSTF_CONNECT_ALLOW='192.168.10.0/24,10.1.2.3'\nSTF_CONNECT_PROXY_FROM=192.168.30.1\n" \
+printf "STF_CONNECT_TLS=false\nSTF_CONNECT_ALLOWLIST=true\nSTF_CONNECT_ALLOW='192.168.10.0/24,10.1.2.3'\nSTF_CONNECT_PROXY_FROM=192.168.77.1\n" \
   >> "${WORK}/farm-devices.env"
 farm devices start Galaxy > /dev/null
 stf="$(run_args device-Galaxy-R28M1384YQY-stf)"
@@ -223,7 +223,7 @@ mv "${WORK}/farm-devices.env.orig" "${WORK}/farm-devices.env"
 check_contains "stf gets STF_CONNECT_TLS of the host" "|-e|STF_CONNECT_TLS=false|" "$stf"
 check_contains "stf gets STF_CONNECT_ALLOWLIST of the host" "|-e|STF_CONNECT_ALLOWLIST=true|" "$stf"
 check_contains "stf gets the networks the remote debug always takes" "|-e|STF_CONNECT_ALLOW=192.168.10.0/24,10.1.2.3|" "$stf"
-check_contains "stf gets the address of the adb relay" "|-e|STF_CONNECT_PROXY_FROM=192.168.30.1|" "$stf"
+check_contains "stf gets the address of the adb relay" "|-e|STF_CONNECT_PROXY_FROM=192.168.77.1|" "$stf"
 
 setup_case
 farm devices start WiFi > /dev/null
@@ -458,7 +458,7 @@ check_contains "appium of an Android emulator of macOS knows the connection" "|D
 section "grid registration"
 for role in devices mac-devices; do
   # the token of this host of ./zebrunner.sh join
-  node_token="mcn1.build-ua.$(printf '%043d' 0 | tr 0 n)"
+  node_token="mcn1.host-2.$(printf '%043d' 0 | tr 0 n)"
   render_farm "$role" "${WORK}/farm-${role}.env" --extra-vars "MCLOUD_NODE_TOKEN=${node_token}" || exit 1
   sed -i.bak "s|^MCLOUD_DEVICES=.*|MCLOUD_DEVICES=${WORK}/devices.txt|" "${WORK}/farm-${role}.env"
   setup_case
