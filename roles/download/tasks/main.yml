@@ -1,5 +1,7 @@
 ---
-# A failed pull is reported but does not stop the deploy: the image may exist locally only.
+# A failed pull is reported but does not stop the deploy: the image may exist locally only. A pull refused for the rate
+# ("toomanyrequests: Rate exceeded" of ECR Public, which limits the pulls of an address without a login: a clean host
+# pulls every image at once) is tried up to 4 times, 15 s apart; another failure is not.
 # The images are pulled for the platform of the host (arm64 on Apple Silicon), appium is linux/amd64 only.
 # A connector is pulled for the platforms (os) of the registered devices only; without a list of devices, for both.
 # docker runs as the user of the deploy, like zebrunner-farm: with its access to docker (the docker group on Linux, the
@@ -22,6 +24,9 @@
     label: "{{ item.image }}"
   when: item.os is not defined or item.os in download_platforms
   register: download_images_pull
+  retries: 3
+  delay: 15
+  until: download_images_pull is succeeded or 'toomanyrequests' not in (download_images_pull.stderr | default(''))
   ignore_errors: true
   changed_when: false
   tags: [pull, download]

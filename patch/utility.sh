@@ -102,12 +102,15 @@ succeed() {
   echo -e "${GREEN}${1}${NC}"
 }
 
-# ask_for_sudo: asks for the password of sudo now (sudo -v), fails without sudo
+# ask_for_sudo: sudo that needs no password now (a NOPASSWD rule, a cached authentication) is enough, otherwise it asks
+# for the password now (sudo -v); fails without sudo. Not sudo -v alone: it asks for a password under a NOPASSWD rule
+# when another rule of the user has one (verifypw=all of sudo, e.g. the group sudo; sudo-rs always), without a terminal
+# it fails then
 ask_for_sudo() {
-  # Check for sudo permission
-  if ! sudo -n true 2> /dev/null; then
-    ui_info "You need to have sudo permissions"
+  if sudo -n true 2> /dev/null; then
+    return 0
   fi
+  ui_info "You need to have sudo permissions"
 
   # Show sudo prompt to be transparent and extend sudo timeout if the user has sudo permissions
   ui_muted "sudo -v    # Extends the sudo timeout for default period"

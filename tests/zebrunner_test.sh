@@ -1151,7 +1151,8 @@ if command -v age > /dev/null 2>&1 && command -v age-keygen > /dev/null 2>&1; th
   real_age=true
   age-keygen -pq=false -o "${WORK}/age-key.txt" 2> /dev/null || age-keygen -o "${WORK}/age-key.txt" 2> /dev/null
   recipient="$(age-keygen -y "${WORK}/age-key.txt")"
-  age-keygen -o "${WORK}/age-pq-key.txt" 2> /dev/null
+  # post-quantum: -pq of age 1.3, the default of age 1.4+ (an age before 1.3 makes a classic key: the checks are skipped)
+  age-keygen -pq -o "${WORK}/age-pq-key.txt" 2> /dev/null || age-keygen -o "${WORK}/age-pq-key.txt" 2> /dev/null
   pq_recipient="$(age-keygen -y "${WORK}/age-pq-key.txt")"
   ln -s "$(command -v age)" "${WORK}/bin/age"
 else
