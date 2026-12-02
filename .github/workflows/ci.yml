@@ -20,6 +20,12 @@ jobs:
   lint:
     uses: zebrunner/mcloud-conventions/.github/workflows/lint.yml@v1
 
+  # no value of a real farm in the files, the commits and the pull request (CONVENTIONS.md#private-values)
+  private-values:
+    uses: zebrunner/mcloud-conventions/.github/workflows/private-values.yml@v1
+    secrets:
+      patterns: ${{ secrets.MCLOUD_PRIVATE_PATTERNS }}
+
   # the OS of the tests: a macOS runner waits 10-40 minutes, so a pull request runs on macOS only when it changes a
   # file the macOS tests use (the playbooks and roles of macOS, zebrunner.sh, the scripts, the tests); the pushes and
   # the manual runs always do
