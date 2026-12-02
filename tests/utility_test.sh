@@ -91,6 +91,27 @@ check "echo_warning is a warning callout" $'\n  | WARNING\n  | text' "$(echo_war
 check_not_contains "echo_warning has no prefix of the earlier versions" "WARNING!" "$(echo_warning text)"
 check "echo_telegram is muted text after an empty line" $'\n  For more help join telegram channel: https://t.me/zebrunner' "$(echo_telegram)"
 
+section "ask_for_sudo"
+# sudo without a password (a NOPASSWD rule): sudo -n true succeeds, sudo -v asks for a password anyway (sudo-rs; sudo with
+# verifypw=all and another rule with a password) and fails without a terminal
+# the code of the stub, $1 is its argument
+# shellcheck disable=SC2016
+stub sudo '[[ "$1" == "-n" ]] && exit 0; echo "sudo: a terminal is required to authenticate" >&2; exit 1'
+PATH="${WORK}/bin:${PATH}" ask_for_sudo > /dev/null 2>&1
+check "sudo without a password is enough, no sudo -v" "0" "$?"
+# a password needed: sudo -v asks for it
+# the code of the stub, $1 is its argument
+# shellcheck disable=SC2016
+stub sudo '[[ "$1" == "-n" ]] && exit 1; [[ "$1" == "-v" ]] && exit 0; exit 1'
+PATH="${WORK}/bin:${PATH}" ask_for_sudo > /dev/null 2>&1
+check "a password given to sudo -v" "0" "$?"
+check_contains "the password is asked with sudo -v" "sudo -v" "$(PATH="${WORK}/bin:${PATH}" ask_for_sudo 2>&1)"
+stub sudo 'exit 1'
+PATH="${WORK}/bin:${PATH}" ask_for_sudo > /dev/null 2>&1
+check "no sudo fails" "1" "$?"
+check_contains "no sudo is reported" "Can't proceed without sudo" "$(PATH="${WORK}/bin:${PATH}" ask_for_sudo 2>&1)"
+rm -f "${WORK}/bin/sudo"
+
 section "yaml_python"
 yaml="$(command -v "$(yaml_python)")"
 if [[ -n "$yaml" ]]; then
