@@ -76,11 +76,11 @@ The other files of the settings are in git, do not change them: `git pull` bring
 
 | File | What it is |
 | --- | --- |
-| `versions.yml` | the images of the devices and their versions |
-| `roles/common/defaults/main.yml` | the values by default of both OS: the options of Appium (`APPIUM_RELAXED_SECURITY`, ...), `RESTARTS_LIMIT`, `DEVICE_UNAVAILABLE_TIMEOUT` and `WIRELESS_WATCHDOG_INTERVAL` (see [Wireless devices](#wireless-devices) and [Wireless watchdog](#wireless-watchdog)), `STF_DOCKER_NETWORK` (`infra`: the docker network of the containers of the devices, the deploy and `zebrunner-farm` create it), `CONNECTOR_PEER_FILTER` (`true`, see [Docker network](#docker-network)), the empty optional settings (`STF_API_URL`, `S3_*`, `WDA_FILE`, `WDA_BUNDLEID`, the supervision identity of the [MDM](#mdm) `MDM_SUPERVISION_P12*`), the [WireGuard tunnel](#wireguard-tunnel) off (`WG_ENABLED: false`, the empty `WG_*`, `WG_PERSISTENT_KEEPALIVE: 25`): a line of them removed from `config/settings.yml` is the value by default, the [Developer Disk Images](#developer-disk-images) (`DDI_*`), `AUTOSTART` empty (the deploy keeps the [autostart](#autostart) as it is) |
+| `versions.yml` | the images of the devices and their versions; `ALPINE_IMAGE`, `ALPINE_VERSION`: the image of the [encrypted backup](#encrypted-backup) |
+| `roles/common/defaults/main.yml` | the values by default of both OS: the options of Appium (`APPIUM_RELAXED_SECURITY`, ...), `RESTARTS_LIMIT`, `DEVICE_UNAVAILABLE_TIMEOUT` and `WIRELESS_WATCHDOG_INTERVAL` (see [Wireless devices](#wireless-devices) and [Wireless watchdog](#wireless-watchdog)), `STF_DOCKER_NETWORK` (`infra`: the docker network of the containers of the devices, the deploy and `zebrunner-farm` create it), `CONNECTOR_PEER_FILTER` (`true`, see [Docker network](#docker-network)), the empty optional settings (`STF_API_URL`, `S3_*`, `WDA_FILE`, `WDA_BUNDLEID`, the supervision identity of the [MDM](#mdm) `MDM_SUPERVISION_P12*`), the [WireGuard tunnel](#wireguard-tunnel) off (`WG_ENABLED: false`, the empty `WG_*`, `WG_PERSISTENT_KEEPALIVE: 25`): a line of them removed from `config/settings.yml` is the value by default, the [Developer Disk Images](#developer-disk-images) (`DDI_*`), `AUTOSTART` empty (the deploy keeps the [autostart](#autostart) as it is), the [encrypted backup](#encrypted-backup) off (`BACKUP_AGE_RECIPIENTS` empty, `BACKUP_KEEP: 7`) |
 | `roles/devices/defaults/main.yml`, `roles/mac-devices/defaults/main.yml` | the values by default of the OS: `STF_PROVIDER_NAME`; `USB_DEVICE_GROUP` of Linux (`plugdev`: the group of the device nodes of the USB devices, see [Linux OS](#linux-os)); `USBMUXD_SOCKET_ADDRESS`, `ADB_SERVER_SOCKET_ADDRESS`, `SIMULATOR_USER` (`mcloud-sim`) and `SIMULATOR_SSH_FROM` (`127.0.0.1,::1`) of macOS, see [iOS simulators](#ios-simulators) |
 
-The playbooks load them in this order: the values by default of the roles, `versions.yml`, `config/settings.yml`, `config/devices.yml`. The deploy renders the settings zebrunner-farm runs with into `/usr/local/etc/zebrunner-farm.env`: udev and launchd run it without the environment of the user, a change of `config/` needs `./zebrunner.sh ansible` (`./zebrunner.sh doctor` reports the settings that differ). `./zebrunner.sh backup` keeps the two files of `config/` in a private folder `backup/bak_<time>_<random>/config/`, `restore` puts them back; the code of the agent is not in a backup, it comes from git (`git pull`).
+The playbooks load them in this order: the values by default of the roles, `versions.yml`, `config/settings.yml`, `config/devices.yml`. The deploy renders the settings zebrunner-farm runs with into `/usr/local/etc/zebrunner-farm.env`: udev and launchd run it without the environment of the user, a change of `config/` needs `./zebrunner.sh ansible` (`./zebrunner.sh doctor` reports the settings that differ). `./zebrunner.sh backup` keeps the two files of `config/` in a private folder `backup/bak_<time>_<random>/config/`, `restore` puts them back; the code of the agent is not in a backup, it comes from git (`git pull`). With `BACKUP_AGE_RECIPIENTS` the backup also writes an encrypted archive of the secrets of the host, see [Encrypted backup](#encrypted-backup).
 
 The earlier versions kept everything in `roles/devices/vars/main.yml` (Linux) or `roles/mac-devices/vars/main.yml` (macOS), and the images and the options of Appium in `defaults/main.yml` (now `versions.yml` and `roles/common/defaults/main.yml`). Such a `vars/main.yml` overrides `config/`, so the deploy and `./zebrunner.sh doctor` refuse it. `./zebrunner.sh migrate` moves them: it shows the changes of `config/` (the secrets hidden) and asks first, then writes the settings that differ from the ones the deploy has already into `config/settings.yml` and the `devices:` into `config/devices.yml` (the previous files are kept as `*.bak`), and renames the files of the earlier version to `*.migrated`. With a local change of `defaults/main.yml`, `git pull` stops: keep a copy, drop the change, pull, then migrate the copy:
 
@@ -214,7 +214,7 @@ Security:
 - `setup` - prepares the agent: the settings of `config/` from the examples and the question of the [autostart](#autostart) (`AUTOSTART`, yes by default). It changes no shell profile: `zebrunner.sh` knows its folder, `zebrunner-farm` has it in its settings, so `zebrunner-farm ansible` deploys again from any folder; the `ZEBRUNNER_MCLOUD_AGENT_DIR` line of the earlier versions is removed from the profiles.
 - `ansible [devices] [arguments]` - deploys the agent, `devices` without the download of the images and keeping the running containers of the devices, the arguments are of ansible-playbook (see [Run ansible playbook](#run-ansible-playbook)).
 - `status` - shows the state of the agent components: tools, Rosetta 2 of an Apple Silicon Mac, deployed files, launch agents.
-- `backup` and `restore` - save the settings of `config/` into the `backup` folder and restore them from it (see [Settings](#settings)); a backup of an earlier version (`vars/main.yml`, `defaults/main.yml`) goes to `config/` with `./zebrunner.sh migrate <its files>`.
+- `backup [-y|--yes]` and `restore` - save the settings of `config/` into the `backup` folder and restore them from it (see [Settings](#settings)); a backup of an earlier version (`vars/main.yml`, `defaults/main.yml`) goes to `config/` with `./zebrunner.sh migrate <its files>`. With `BACKUP_AGE_RECIPIENTS` the backup also writes an encrypted archive of the secrets of this host, see [Encrypted backup](#encrypted-backup); `--yes` skips the question.
 - `shutdown` - removes the devices containers, the docker volumes of the agent (`device-*`: the logs and the pair records of the iOS devices, `devimages_cache`, `mcloud-key-volume`: the adb key of the host, so the devices ask to trust the host again after a new setup), the launch agents or udev rules, the deployed files (also the bash completion of `zebrunner-farm` and the scripts of /usr/local/lib/zebrunner-farm), the settings, the ssh key of the simulators (and its authorized keys; the user of the simulators and its simulators are kept: `sudo sysadminctl -deleteUser mcloud-sim` removes them), the [wireless watchdog](#wireless-watchdog), the [WireGuard tunnel](#wireguard-tunnel) and the environment variable (asks for confirmation).
 - `version` - shows the versions of the agent components: a `NAME: value` line each on stdout (`DEVICE_VERSION: 3.1.2`), the header and the footer on stderr, so `./zebrunner.sh version 2> /dev/null` is the data only.
 - `doctor` - checks the host, the settings, the deployment, the network to the MCloud server and the devices, and tells what to fix, see [Doctor](#doctor).
@@ -547,6 +547,102 @@ The MDM of the devices of MCloud ([mcloud-mdm](https://github.com/zebrunner/mclo
 Each call names its device (the udid, the adb serial). MCloud with `MDM_ENFORCE_NODE_BINDING=true` acts only on the devices STF binds to this node: another device is refused ("STF binds it to another node or does not know it yet"; a new device registers in STF once its containers run).
 
 The node token, the setup of the agent and the passwords of the identity and of the Wi-Fi go to curl and to the one-shot containers on their stdin or in a folder of the process (`700`), never in the arguments of a process. On the device too, every process of the shell uid (also a process a user of the remote debug left there) reads the arguments of the others: an agent with the staged form (`features=...staged` of its status, Android 9+, mcloud-mdm with `staged=1`) gets its setup and its release on the stdin of `content write` and a call without arguments; an older agent, Android 8 or an older mcloud-mdm get the argument form with the secret, as before (`MDM_ANDROID_LEGACY_SETUP=false` of mcloud-mdm refuses it). The secret of the device (mcloud-mdm with `MDM_ANDROID_DEVICE_KEY`, its answer `staged_device=`, `command_device=`): an agent with the feature `device` (`6.40.2-mcloud`+) is set up and released with the secret of its own device instead of the shared secret of the farm, the forms of the shared secret are for older agents (while `MDM_ANDROID_SHARED_SECRET_ALLOWED` of mcloud-mdm allows them). `mdm enroll` of a device with an older agent installs the agent of the MDM over it (the device owner and the data stay) and sets it up with the secret of the device: the migration of a farm (`mdm status` shows `auth=shared` until then, `auth=device` after). A setup or release the agent refuses fails the command with its error. adb alone cannot remove the agent of a device (it is no test-only app): the test users of the remote debug cannot release a device.
+
+### Encrypted backup
+
+`./zebrunner.sh backup` keeps the settings of `config/` in plain text on this host (see [Settings](#settings)). With the age recipients of `BACKUP_AGE_RECIPIENTS` in `config/settings.yml` every backup also writes one encrypted archive of the secrets of this host, which only the private keys of the recipients decrypt ([age](https://age-encryption.org)): it can be copied off the host, e.g. to AWS S3. The agent uploads nothing itself and adds no schedule.
+
+Every device host has its own clone of the agent and `./zebrunner.sh ansible` deploys the host itself (the local connection of `hosts`), the docker volumes are the ones of the host: run `./zebrunner.sh backup` on every device host, in its agent folder (`zebrunner-farm` has no backup).
+
+| Setting of `config/settings.yml` | Default | Description |
+| --- | --- | --- |
+| `BACKUP_AGE_RECIPIENTS` | empty | the age recipients, separated by commas or as a YAML list: native age public keys of `age-keygen`, the post-quantum hybrid `age1pq1...` (age 1.3+) or the classic X25519 `age1...`, and `ssh-ed25519 AAAA...` or `ssh-rsa AAAA...` public keys (a comment after the key is ignored); age does not mix the post-quantum recipients with the classic ones. Empty: the backup of before only. An invalid recipient: the backup of `config/` is made, the encrypted archive is not, the command exits with 1 |
+| `BACKUP_KEEP` | `7` | the number of the newest encrypted archives of this host kept in the folder (with their `.sha256`), the older ones are removed after a new one; a positive integer, otherwise no archive is made and the command exits with 1 |
+| `ALPINE_IMAGE`, `ALPINE_VERSION` | `alpine`, `3.24.4` | of `versions.yml`: the image of the one-shot containers of the backup: `tar` of the volumes, `age` when the host has none |
+
+```yaml
+BACKUP_AGE_RECIPIENTS:
+  - age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPiAYO4fWdpyfldQF5VZTu68vT1SdwudUZ4ydApP8okc admin@example.com
+BACKUP_KEEP: 14
+```
+
+The archive is `backup/encrypted/mcloud-agent-<host>-<time>.tar.age` (`hostname -s`, the UTC time `YYYYmmddTHHMMSSZ`) with `<name>.sha256`, the line of `sha256sum` (`sha256sum -c <name>.sha256` in the folder, `shasum -a 256 -c` on macOS); the folder is mode 700, the files 600, the folder `backup/` is out of git. It is a tar of:
+
+| Path in the archive | What it is |
+| --- | --- |
+| `config/settings.yml` | the settings with the secrets of the host: the node token, the CURVE key, the WireGuard private key, the S3 keys of the recordings, the passwords of the supervision identity and of the Wi-Fi of the [MDM](#mdm) |
+| `config/devices.yml` | the devices of the host |
+| the file of `MDM_SUPERVISION_P12` | the supervision identity of the iOS devices: its path in the agent folder (e.g. `config/supervision.p12`) or `host/<absolute path>` for a file out of it (e.g. `host/opt/zebrunner/supervision.p12`); an unreadable one is a warning |
+| `volumes/mcloud-key-volume.tar` | the adb key of the host (`/root/.android` of the Android connectors): without it every Android device asks to trust the host again |
+| `volumes/device-<name>-<udid>-lockdown.tar` | the pair records of an iOS device (with the `backup/` and `wda/` folders of the connector): without them the device is paired again (the trust prompt), a wireless one over USB |
+
+Not in the archive: what the deploy makes again from the settings (the settings of `zebrunner-farm`, the config of the [WireGuard tunnel](#wireguard-tunnel), the ssh key of the [iOS simulators](#ios-simulators) in `ssh/`), the images, the logs (the volumes `device-<name>-<udid>`), the volumes `devimages_cache` and `appium-storage-volume`, the WebDriverAgent of `WDA_FILE` (keep the build) and the code (git).
+
+The tar is never written to disk in plain text: `patch/backup_tar.py` writes it to a pipe into age, the archive of a volume is made in memory by a one-shot container of the alpine image without network (`docker run --rm --network none -v <volume>:/data:ro`, `tar -c -C /data .`). The encrypted archive is written to the hidden file `.<name>.partial` and renamed when it is complete, removed when a step fails. age is the one of the host (`age` in `PATH`, e.g. `apt install age`, `brew install age`), otherwise the package of the alpine image in a one-shot container (`apk add age`: the host needs the alpine repository then). The volumes need docker running (Docker Desktop on macOS).
+
+#### The keys
+
+Make the key pair on a workstation, not on the farm, and keep the private key off the device hosts (e.g. in a password manager, and a second recipient for its loss):
+
+```bash
+age-keygen -o key.txt
+# Public key: age1pq1...
+```
+
+The public key goes to `BACKUP_AGE_RECIPIENTS`. `age-keygen` of age 1.3+ makes a post-quantum hybrid key (`age1pq1...`, about 2000 characters), the earlier versions and `age-keygen -pq=false` a classic X25519 key (`age1...`, 62 characters); an existing ssh key works too (`ssh-ed25519 AAAA...` of `~/.ssh/id_ed25519.pub`, decrypted with `-i ~/.ssh/id_ed25519`), with classic age keys only. The age of the alpine image (1.3) knows both kinds of the keys.
+
+#### Restore
+
+The encrypted archive is restored by hand, `./zebrunner.sh restore` takes the folders `backup/bak_*` only. Decrypt it where the private key is, then copy the folder to the host (it has the secrets in plain text: remove it after the restore):
+
+```bash
+sha256sum -c mcloud-agent-node1-20261201T221500Z.tar.age.sha256
+mkdir restore
+age -d -i key.txt mcloud-agent-node1-20261201T221500Z.tar.age | tar -x -C restore
+```
+
+On the host, in the agent folder: the files to their places, the volumes into docker (stop the containers of the devices first), then the deploy:
+
+```bash
+zebrunner-farm down
+mkdir -p config && cp -p restore/config/settings.yml restore/config/devices.yml config/ && chmod 600 config/settings.yml
+# the supervision identity to the path of MDM_SUPERVISION_P12, e.g.: cp -p restore/config/supervision.p12 config/
+for tar in restore/volumes/*.tar; do
+  docker run --rm -i -v "$(basename "$tar" .tar):/data" alpine:3.24.4 tar -x -C /data < "$tar"
+done
+rm -rf restore
+./zebrunner.sh ansible
+zebrunner-farm start
+```
+
+#### Upload to S3
+
+The agent uploads nothing; a later upload of the new archive of a host may be (`aws` of the AWS CLI v2, a schedule of your own):
+
+```bash
+./zebrunner.sh backup --yes
+archive="$(ls -1 backup/encrypted/mcloud-agent-*.tar.age | sort | tail -n 1)"
+aws s3 cp "$archive" "s3://<bucket>/<prefix>/"
+aws s3 cp "${archive}.sha256" "s3://<bucket>/<prefix>/"
+```
+
+- The credentials of the upload are of their own (not the S3 keys of the recordings) and may only put objects into the prefix, so a stolen host can neither read nor delete the backups:
+
+  ```json
+  {
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Effect": "Allow",
+        "Action": "s3:PutObject",
+        "Resource": "arn:aws:s3:::<bucket>/<prefix>/*"
+      }
+    ]
+  }
+  ```
+
+- The bucket: Block Public Access, versioning on (a put of the same name keeps the earlier version), Object Lock with a retention (no deletion before its end; the AWS CLI v2 sends the checksum it needs) and a lifecycle rule that expires the old archives and the noncurrent versions.
 
 ## Usage
 

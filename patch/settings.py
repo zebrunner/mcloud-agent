@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The settings of the agent in YAML (README.md#settings): read with PyYAML, written line by line to keep the comments.
 
-  settings.py dump <file>...              NAME=value of the top level settings, a later file overrides an earlier one
+  settings.py dump <file>...              NAME=value of the top level settings, a later file overrides an earlier one;
+                                          a list of values is one value, its items separated by ", "
   settings.py set <file> NAME=value...    sets the settings: the lines replaced, the missing ones at the end, mode 600
   settings.py set <file> -                the same with the NAME=value lines of stdin: the secrets are not arguments,
                                           which every user sees
@@ -50,14 +51,21 @@ def text_of(value):
     return " ".join(str(value).split("\n"))
 
 
+def is_value(value):
+    """A value of a setting: no mapping, a list of values only (e.g. BACKUP_AGE_RECIPIENTS), not of mappings."""
+    if isinstance(value, list):
+        return all(not isinstance(item, (dict, list)) for item in value)
+    return not isinstance(value, dict)
+
+
 def dump(paths):
     settings = {}
     for path in paths:
         settings.update(load(path))
     return [
-        f"{name}={text_of(value)}"
+        f"{name}={', '.join(text_of(item) for item in value) if isinstance(value, list) else text_of(value)}"
         for name, value in settings.items()
-        if isinstance(name, str) and NAME.match(name) and not isinstance(value, (dict, list))
+        if isinstance(name, str) and NAME.match(name) and is_value(value)
     ]
 
 
