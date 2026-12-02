@@ -52,6 +52,20 @@ Feel free to support the development with a [**donation**](https://www.paypal.co
 
 ## Clone and setup
 
+- The folder of the agent holds the settings and the secrets of the host (`config/`) and its backups (`backup/`): a folder of its own, not the home folder of a person. A recommendation for a new host, not a requirement (a deployed folder stays where it is: the deploy writes its path into the settings of `zebrunner-farm`, and `config/settings.yml` may have paths in it):
+
+  | OS | Folder | Why |
+  | --- | --- | --- |
+  | Linux | `/opt/zebrunner/mcloud-agent`, of the user of the agent, the parent `750` | `/opt` is the place of the add-on software of a host (the Filesystem Hierarchy Standard): the deployment does not depend on the account of a person; the deploy puts the files of the system in their places itself (`/usr/local`, `/etc/udev/rules.d`, `/etc/systemd/system`, `/etc/wireguard`) |
+  | macOS | `~/zebrunner/mcloud-agent` of the user of the agent | the launch agents are of the user (`~/Library/LaunchAgents`); Docker Desktop shares `/Users`, `/Volumes`, `/private` and `/tmp` with its containers by default, not `/opt`: the containers of the devices mount the files of the settings |
+
+  The files the settings point to go next to it: the WebDriverAgent of `WDA_FILE`, the supervision identity of `MDM_SUPERVISION_P12` (e.g. `/opt/zebrunner/WebDriverAgent.ipa`, `config/supervision.p12`; on macOS in `~/zebrunner`); the Developer Disk Images are in the folder by default (`DDI_DIR` empty: `DeveloperDiskImages`).
+
+  ```bash
+  sudo install -d -o "$USER" -g "$(id -gn)" -m 750 /opt/zebrunner
+  git clone https://github.com/zebrunner/mcloud-agent.git /opt/zebrunner/mcloud-agent
+  ```
+
 - Clone mcloud-agent repository and execute setup procedure
 
   ```bash
