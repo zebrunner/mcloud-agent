@@ -238,6 +238,7 @@ touch "${WORK}/before-completion"
 check "ansible: devices" "devices" "$(candidates 2 ansible "")"
 check_contains "ansible: the options of ansible-playbook" "--help --check --diff --tags" "$(candidates 2 ansible --)"
 check "autostart: its actions" "status enable disable" "$(candidates 2 autostart "")"
+check "backup: its options" "--help -y --yes" "$(candidates 2 backup -)"
 check "help: the commands" "setup join migrate ansible status doctor autostart mdm version backup restore shutdown help completion" "$(candidates 2 help "")"
 check "completion: the shells" "bash zsh" "$(candidates 2 completion "")"
 check "migrate: nothing, the shell offers the files" "" "$(candidates 2 migrate "")"
@@ -1112,6 +1113,253 @@ touch "${AGENT}/backup/bak_old/vars/main.yml"
 check_contains "a backup of an earlier version is explained" "is a backup of an earlier version: ./zebrunner.sh migrate backup/bak_old/vars/main.yml backup/bak_old/defaults/main.yml" \
   "$(unwrapped "$(OS=Linux zbr "y\nbak_old\n" restore)")"
 rm -rf "${AGENT}/backup/bak_old"
+
+section "encrypted backup"
+cp "${AGENT}/config/settings.yml" "${WORK}/settings.before-encrypted"
+cp "${WORK}/bin/docker" "${WORK}/docker.before-encrypted"
+encrypted="${AGENT}/backup/encrypted"
+# the docker of the section: volume ls as before (the file docker-ls.fails fails it); run of a volume prints the tar of
+# a folder with a record of the volume (docker-run.fails fails it); the age of the image (apk add) is the stub of age
+# the stub body is expanded when the stub runs
+# shellcheck disable=SC2016
+stub docker '(IFS="|"; echo "docker|$*") >> "${STUB_DIR}/calls.log"
+if [[ "$1 $2" == "volume ls" ]]; then
+  printf "%s\n" appium-storage-volume device-iPhone-0001-lockdown device-Old-0002 devimages_cache mcloud-key-volume mcloud_rethinkdb other-volume
+  [[ ! -f "${STUB_DIR}/docker-ls.fails" ]]
+  exit
+fi
+[[ "$1" == "run" ]] || exit 0
+volume=""
+for arg in "$@"; do
+  [[ "$arg" == *:/data:ro ]] && volume="${arg%%:*}"
+done
+if [[ -n "$volume" ]]; then
+  [[ ! -f "${STUB_DIR}/docker-run.fails" ]] || { echo "no such volume" >&2; exit 1; }
+  mkdir -p "${STUB_DIR}/volumes/${volume}"
+  echo "record of ${volume}" > "${STUB_DIR}/volumes/${volume}/record"
+  tar -c -C "${STUB_DIR}/volumes/${volume}" .
+elif [[ "$*" == *"apk add --no-cache --quiet age"* ]]; then
+  printf "age-encryption.org/v1\n"
+  base64
+fi'
+stub hostname 'echo farm-node1'
+# age and age-keygen of the host when it has them (a real encryption), otherwise a stub of age that records its arguments
+# and writes the header of age and the base64 of its input; a classic X25519 key (-pq=false of age 1.3+, the key of the
+# earlier versions), the ssh key is classic too
+pq_recipient="age1pq1$(printf 'q%.0s' $(seq 1952))"
+if command -v age > /dev/null 2>&1 && command -v age-keygen > /dev/null 2>&1; then
+  real_age=true
+  age-keygen -pq=false -o "${WORK}/age-key.txt" 2> /dev/null || age-keygen -o "${WORK}/age-key.txt" 2> /dev/null
+  recipient="$(age-keygen -y "${WORK}/age-key.txt")"
+  age-keygen -o "${WORK}/age-pq-key.txt" 2> /dev/null
+  pq_recipient="$(age-keygen -y "${WORK}/age-pq-key.txt")"
+  ln -s "$(command -v age)" "${WORK}/bin/age"
+else
+  real_age=""
+  recipient="age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
+  # the stub body is expanded when the stub runs
+  # shellcheck disable=SC2016
+  stub age '(IFS="|"; echo "age|$*") >> "${STUB_DIR}/calls.log"
+printf "age-encryption.org/v1\n"
+base64'
+fi
+ssh_recipient="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPiAYO4fWdpyfldQF5VZTu68vT1SdwudUZ4ydApP8okc"
+# decrypted <archive>: the tar of the archive on stdout
+decrypted() {
+  if [[ -n "$real_age" ]]; then
+    age -d -i "${WORK}/age-key.txt" "$1" 2> /dev/null
+  else
+    tail -n +2 "$1" | base64 -d
+  fi
+}
+# with_settings <lines...>: the settings of the section with the lines added
+with_settings() {
+  cp "${WORK}/settings.before-encrypted" "${AGENT}/config/settings.yml"
+  printf '%s\n' "$@" >> "${AGENT}/config/settings.yml"
+}
+# archives: the names of the files of the folder of the encrypted archives, the hidden ones too, sorted on one line
+archives() {
+  local path
+  for path in "$encrypted"/* "$encrypted"/.[!.]*; do
+    [[ -e "$path" ]] && echo "${path##*/}"
+  done | LC_ALL=C sort | paste -s -d ' ' -
+}
+# plain_backups: the number of the folders of the backup of config/
+plain_backups() {
+  find "${AGENT}/backup" -maxdepth 1 -name 'bak_*' | wc -l | tr -d ' '
+}
+# sha256_of <file>: the SHA-256 of the file in hex
+sha256_of() {
+  if command -v sha256sum > /dev/null 2>&1; then
+    sha256sum < "$1" | cut -d ' ' -f 1
+  else
+    shasum -a 256 < "$1" | cut -d ' ' -f 1
+  fi
+}
+
+reset_calls
+before="$(plain_backups)"
+output="$(OS=Linux zbr "y\n" backup)"
+check "without BACKUP_AGE_RECIPIENTS: the backup of before" "0" "$?"
+check "without BACKUP_AGE_RECIPIENTS: the backup of config/ is made" "$((before + 1))" "$(plain_backups)"
+check "without BACKUP_AGE_RECIPIENTS: no encrypted archive" "no" "$([[ -e "$encrypted" ]] && echo yes || echo no)"
+check "without BACKUP_AGE_RECIPIENTS: no age, no docker" "" "$(calls age)$(calls docker)"
+check_not_contains "without BACKUP_AGE_RECIPIENTS: no encrypted backup in the output" "ENCRYPTED" "$output"
+with_settings "BACKUP_AGE_RECIPIENTS:"
+reset_calls
+OS=Linux zbr "" backup --yes > /dev/null
+check "an empty BACKUP_AGE_RECIPIENTS: the backup of before" "0" "$?"
+check "an empty BACKUP_AGE_RECIPIENTS: no encrypted archive, no age, no docker" "no" \
+  "$([[ -e "$encrypted" || -n "$(calls age)$(calls docker)" ]] && echo yes || echo no)"
+
+printf 'the identity\n' > "${WORK}/supervision.p12"
+with_settings "MDM_SUPERVISION_P12: ${WORK}/supervision.p12" "BACKUP_AGE_RECIPIENTS:" "  - ${recipient}" \
+  "  - ${ssh_recipient} admin@example.com"
+reset_calls
+before="$(plain_backups)"
+touch "${WORK}/before-encrypted"
+output="$(OS=Linux zbr "" backup -y)"
+check "a backup with the recipients exits with 0" "0" "$?"
+check "the backup of config/ is made too" "$((before + 1))" "$(plain_backups)"
+name="$(cd "$encrypted" && ls mcloud-agent-*.tar.age 2> /dev/null)"
+check "one encrypted archive: mcloud-agent-<host>-<UTC time>.tar.age" "1" "$(grep -cE '^mcloud-agent-farm-node1-[0-9]{8}T[0-9]{6}Z\.tar\.age$' <<< "$name")"
+check "the archive and its .sha256 only, no partial file" "${name} ${name}.sha256" "$(archives)"
+check_contains "the output tells the archive" "Encrypted archive: backup/encrypted/${name}" "$output"
+check "the folder is private" "700" "$(stat -c '%a' "$encrypted" 2> /dev/null || stat -f '%Lp' "$encrypted")"
+check "the archive is private" "600" "$(stat -c '%a' "${encrypted}/${name}" 2> /dev/null || stat -f '%Lp' "${encrypted}/${name}")"
+check "the .sha256 is private" "600" "$(stat -c '%a' "${encrypted}/${name}.sha256" 2> /dev/null || stat -f '%Lp' "${encrypted}/${name}.sha256")"
+check "the .sha256 is the line of sha256sum of the archive" "$(sha256_of "${encrypted}/${name}")  ${name}" "$(cat "${encrypted}/${name}.sha256")"
+check "the archive is of age" "age-encryption.org/v1" "$(head -n 1 "${encrypted}/${name}")"
+listing="$(decrypted "${encrypted}/${name}" | tar -tf - | paste -s -d ' ' -)"
+check "the archive: the settings, the devices, the supervision identity, the volumes of the secrets" \
+  "config/settings.yml config/devices.yml host${WORK}/supervision.p12 volumes/device-iPhone-0001-lockdown.tar volumes/mcloud-key-volume.tar" \
+  "$listing"
+mkdir -p "${WORK}/decrypted"
+decrypted "${encrypted}/${name}" | tar -xf - -C "${WORK}/decrypted"
+check "the settings in the archive are the ones of config/" "same" "$(cmp -s "${WORK}/decrypted/config/settings.yml" "${AGENT}/config/settings.yml" && echo same)"
+check "the supervision identity in the archive" "the identity" "$(cat "${WORK}/decrypted/host${WORK}/supervision.p12")"
+check "a volume is a tar of its files" "record of mcloud-key-volume" "$(tar -xOf "${WORK}/decrypted/volumes/mcloud-key-volume.tar" ./record)"
+rm -rf "${WORK}/decrypted"
+check "the volumes are read by a one-shot container without network, read-only" \
+  "run|--rm|--network|none|-v|device-iPhone-0001-lockdown:/data:ro|alpine:3.24.4|tar|-c|-C|/data|.
+run|--rm|--network|none|-v|mcloud-key-volume:/data:ro|alpine:3.24.4|tar|-c|-C|/data|." \
+  "$(calls docker | grep '^run|')"
+if [[ -n "$real_age" ]]; then
+  skip_check "age gets the recipients, an ssh key without its comment" "the age of the host runs"
+else
+  check "age gets the recipients, an ssh key without its comment" "-r|${recipient}|-r|${ssh_recipient}" "$(calls age)"
+fi
+check "nothing else is written: no plain tar on disk" "${encrypted}/${name} ${encrypted}/${name}.sha256" \
+  "$(find "$AGENT" "${WORK}/home" -newer "${WORK}/before-encrypted" -type f ! -path "${AGENT}/backup/bak_*" | sort | paste -s -d ' ' -)"
+rm -f "${WORK}/before-encrypted"
+
+# age of the alpine image without the one of the host; a comma-separated list
+rm -f "${WORK}/bin/age"
+rm -rf "$encrypted"
+with_settings "BACKUP_AGE_RECIPIENTS: ${recipient}, ${ssh_recipient}"
+if env PATH=/usr/bin:/bin:/usr/sbin:/sbin bash -c 'command -v age' > /dev/null 2>&1; then
+  skip_check "without age on the host: age of the alpine image" "this host has age in /usr/bin or /bin"
+else
+  reset_calls
+  output="$(OS=Linux zbr "" backup --yes)"
+  check "without age on the host: the backup exits with 0" "0" "$?"
+  check_contains "without age on the host: age of the image" "age of the image alpine:3.24.4 (this host has none)" "$output"
+  check_contains "without age on the host: age of a one-shot container of the image" \
+    "run|--rm|-i|alpine:3.24.4|sh|-c|apk add --no-cache --quiet age < /dev/null > /dev/null || exit 1; exec age \"\$@\"|sh|-r|${recipient}|-r|${ssh_recipient}" \
+    "$(calls docker)"
+  check "without age on the host: one archive and its .sha256" "2" "$(archives | wc -w | tr -d ' ')"
+fi
+if [[ -n "$real_age" ]]; then
+  ln -s "$(command -v age)" "${WORK}/bin/age"
+else
+  # the stub body is expanded when the stub runs
+  # shellcheck disable=SC2016
+  stub age '(IFS="|"; echo "age|$*") >> "${STUB_DIR}/calls.log"
+printf "age-encryption.org/v1\n"
+base64'
+fi
+
+# invalid settings: the backup of config/ is made, the encrypted archive is not
+rm -rf "$encrypted"
+for value in "age1bad" "${recipient}, ssh-ed25519 AAAAB3NzaC1yc2EAAAADAQAB" "ssh-dss AAAAB3NzaC1kc3M" "' , '"; do
+  with_settings "BACKUP_AGE_RECIPIENTS: ${value}"
+  reset_calls
+  before="$(plain_backups)"
+  output="$(OS=Linux zbr "" backup --yes)"
+  check "an invalid recipient (${value}): exit 1" "1" "$?"
+  check_contains "an invalid recipient (${value}): the error" "the encrypted archive is not made" "$output"
+  check "an invalid recipient (${value}): the backup of config/ is made" "$((before + 1))" "$(plain_backups)"
+  check "an invalid recipient (${value}): no archive, no age, no docker" "no" \
+    "$([[ -e "$encrypted" || -n "$(calls age)$(calls docker)" ]] && echo yes || echo no)"
+done
+check_contains "the invalid recipient is named" "BACKUP_AGE_RECIPIENTS: 'age1bad' is not an age recipient" \
+  "$(unwrapped "$(with_settings "BACKUP_AGE_RECIPIENTS: age1bad" && OS=Linux zbr "" backup --yes)")"
+reset_calls
+check_contains "a post-quantum recipient is not mixed with a classic one" "cannot be mixed with the classic ones" \
+  "$(unwrapped "$(with_settings "BACKUP_AGE_RECIPIENTS: ${pq_recipient}, ${recipient}" && OS=Linux zbr "" backup --yes)")"
+check "a post-quantum recipient and a classic one: no archive, no age" "no" \
+  "$([[ -e "$encrypted" || -n "$(calls age)$(calls docker)" ]] && echo yes || echo no)"
+with_settings "BACKUP_AGE_RECIPIENTS: ${pq_recipient}"
+if [[ -n "$real_age" && "$pq_recipient" != age1pq1* ]]; then
+  skip_check "a post-quantum recipient (age1pq1...)" "the age of the host is older than 1.3"
+else
+  output="$(OS=Linux zbr "" backup --yes)"
+  check "a post-quantum recipient (age1pq1...): exit 0" "0" "$?"
+  check "a post-quantum recipient (age1pq1...): an archive and its .sha256" "2" "$(archives | wc -w | tr -d ' ')"
+  [[ -n "$real_age" ]] || check "a post-quantum recipient (age1pq1...): age gets it" "-r|${pq_recipient}" "$(calls age)"
+  rm -rf "$encrypted"
+fi
+for value in 0 -1 x 1.5; do
+  with_settings "BACKUP_AGE_RECIPIENTS: ${recipient}" "BACKUP_KEEP: ${value}"
+  output="$(OS=Linux zbr "" backup --yes)"
+  check "BACKUP_KEEP: ${value} is refused" "1" "$?"
+  check_contains "BACKUP_KEEP: ${value} is named" "BACKUP_KEEP is not a positive integer: '${value}'" "$(unwrapped "$output")"
+done
+check "an invalid BACKUP_KEEP makes no archive" "no" "$([[ -e "$encrypted" ]] && echo yes || echo no)"
+
+# docker does not answer, a volume is not read: no archive, no partial file
+with_settings "BACKUP_AGE_RECIPIENTS: ${recipient}"
+touch "${WORK}/docker-ls.fails"
+output="$(OS=Linux zbr "" backup --yes)"
+check "docker does not answer: exit 1" "1" "$?"
+check_contains "docker does not answer: the error" "The docker volumes are not listed" "$output"
+check "docker does not answer: no archive" "" "$(archives)"
+rm -f "${WORK}/docker-ls.fails"
+touch "${WORK}/docker-run.fails"
+output="$(OS=Linux zbr "" backup --yes)"
+check "a volume is not read: exit 1" "1" "$?"
+check_contains "a volume is not read: the reason" "the volume device-iPhone-0001-lockdown is not read: no such volume" "$output"
+check_contains "a volume is not read: the archive is not made" "The encrypted archive is not made" "$output"
+check "a volume is not read: no archive, no partial file" "" "$(archives)"
+rm -f "${WORK}/docker-run.fails"
+
+# BACKUP_KEEP: the newest archives of this host are kept, not the ones of another host
+with_settings "BACKUP_AGE_RECIPIENTS: ${recipient}" "BACKUP_KEEP: 2"
+mkdir -p "$encrypted"
+for old in mcloud-agent-farm-node1-20200101T000000Z mcloud-agent-farm-node1-20200102T000000Z mcloud-agent-farm-node1-b-20200101T000000Z; do
+  echo old > "${encrypted}/${old}.tar.age"
+  echo old > "${encrypted}/${old}.tar.age.sha256"
+done
+output="$(OS=Linux zbr "" backup --yes)"
+check "a backup with BACKUP_KEEP exits with 0" "0" "$?"
+# the newest one: the glob is sorted
+for name in "$encrypted"/mcloud-agent-farm-node1-2*.tar.age; do
+  name="${name##*/}"
+done
+check "BACKUP_KEEP: 2 keeps the newest 2 archives of this host and their .sha256, the ones of another host stay" \
+  "mcloud-agent-farm-node1-20200102T000000Z.tar.age mcloud-agent-farm-node1-20200102T000000Z.tar.age.sha256 ${name} ${name}.sha256 mcloud-agent-farm-node1-b-20200101T000000Z.tar.age mcloud-agent-farm-node1-b-20200101T000000Z.tar.age.sha256" \
+  "$(archives)"
+check_contains "the removed archives are told" "Removed 1 older encrypted archives" "$output"
+chmod 755 "$encrypted"
+OS=Linux zbr "" backup --yes > /dev/null
+check "the folder of an earlier mode is private again" "700" "$(stat -c '%a' "$encrypted" 2> /dev/null || stat -f '%Lp' "$encrypted")"
+
+output="$(OS=Linux zbr "" backup --bogus)"
+check "backup with an unknown option exits with 2" "2" "$?"
+check_contains "backup with an unknown option shows its usage" "> ./zebrunner.sh backup [-y|--yes]" "$output"
+rm -rf "$encrypted" "${WORK}/bin/age" "${WORK}/bin/hostname" "${WORK}/volumes" "${WORK}/supervision.p12" "${WORK}/age-key.txt"
+mv "${WORK}/docker.before-encrypted" "${WORK}/bin/docker"
+mv "${WORK}/settings.before-encrypted" "${AGENT}/config/settings.yml"
 
 section "migrate"
 cp "${AGENT}/config/settings.yml" "${WORK}/settings.saved"

@@ -123,3 +123,10 @@ DDI_DIR:
 # The address WebDriverAgent of the iOS devices listens on (WDA_BIND_ADDRESS of mcloud-ios-connector): empty is auto of
 # the connector (the loopback of the device for usb, of the host for a simulator), all: every interface
 WDA_BIND_ADDRESS:
+
+# The encrypted backup of the secrets of this host (README.md#encrypted-backup), not used by the deploy:
+# ./zebrunner.sh backup also writes backup/encrypted/mcloud-agent-<host>-<time>.tar.age for these age recipients
+# (age1pq1..., age1... or ssh-ed25519/ssh-rsa public keys, separated by commas or a YAML list), nothing when empty; the
+# newest BACKUP_KEEP archives are kept
+BACKUP_AGE_RECIPIENTS: ""
+BACKUP_KEEP: 7
