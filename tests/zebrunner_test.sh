@@ -222,10 +222,10 @@ check "the options of mdm release" "--help -x --exclude -y --yes -q --quiet --un
 check "the options of mdm supervise" "--help -x --exclude -y --yes -q --quiet --force" "$(candidates 4 mdm supervise iPhone -)"
 printf '%s\n' "# The devices of zebrunner-farm: a comment with id=comment|name=comment" \
   "id=192.168.1.50:5555|os=android|name=WiFi_Phone|location=|connection=wireless" \
-  "id=00008020-0005308201DA002E|os=ios|name=iPhone_XR|location=loc|connection=usb" > "${WORK}/devices.txt"
+  "id=00008020-000A1B2C3D4E002E|os=ios|name=iPhone_XR|location=loc|connection=usb" > "${WORK}/devices.txt"
 printf "FARM_OS=linux\nMCLOUD_DEVICES='%s'\nMCLOUD_NODE_TOKEN=secret\n" "${WORK}/devices.txt" > "${WORK}/farm.env"
 check "the devices of mdm: the deployed ones, the ones mdm selects from" \
-  "ios android usb wireless android-sim ios-sim proxy 00008020-0005308201DA002E 192.168.1.50:5555 WiFi_Phone iPhone_XR" \
+  "ios android usb wireless android-sim ios-sim proxy 00008020-000A1B2C3D4E002E 192.168.1.50:5555 WiFi_Phone iPhone_XR" \
   "$(FARM_ENV="${WORK}/farm.env" candidates 3 mdm status "")"
 rm -f "${WORK}/devices.txt" "${WORK}/farm.env"
 cp "${AGENT}/config/devices.yml" "${WORK}/devices.yml"
@@ -464,15 +464,15 @@ cp "$vars" "${WORK}/vars.before-join"
 cp "${AGENT}/config/settings.yml.original" "$vars"
 pin="$(printf '%043d' 0 | tr 0 Q)="
 invite="mci1.$(printf '%043d' 0 | tr 0 i)"
-node_token="mcn1.build-ua.$(printf '%043d' 0 | tr 0 n)"
-join_string="mcloud-join://192.168.50.2:443?label=build-ua&grid=192.168.50.2:4446&pin=${pin//=/%3D}&token=${invite}"
+node_token="mcn1.host-2.$(printf '%043d' 0 | tr 0 n)"
+join_string="mcloud-join://192.168.88.2:443?label=host-2&grid=192.168.88.2:4446&pin=${pin//=/%3D}&token=${invite}"
 server_key="$(printf '%064d' 0 | tr 0 c)"
 # enroll_answer <token> <address>: the answer of the enrollment
 enroll_answer() {
-  printf '{"nodeToken":"%s","label":"build-ua","address":"%s","serverPublicKey":"%s","stfUrl":"https://demo.zebrunner.farm",' "$1" "$2" "$server_key"
-  printf '"endpoints":{"sub":"tcp://192.168.50.2:7250","push":"tcp://192.168.50.2:7270","appDealer":"tcp://192.168.50.2:7160","devDealer":"tcp://192.168.50.2:7260"}}'
+  printf '{"nodeToken":"%s","label":"host-2","address":"%s","serverPublicKey":"%s","stfUrl":"https://farm.example.com",' "$1" "$2" "$server_key"
+  printf '"endpoints":{"sub":"tcp://192.168.88.2:7250","push":"tcp://192.168.88.2:7270","appDealer":"tcp://192.168.88.2:7160","devDealer":"tcp://192.168.88.2:7260"}}'
 }
-enroll_answer "$node_token" 192.168.30.2 > "${WORK}/mcloud/enroll_answer"
+enroll_answer "$node_token" 192.168.77.2 > "${WORK}/mcloud/enroll_answer"
 echo 200 > "${WORK}/mcloud/enroll_code"
 reset_calls
 # the pythons of zebrunner.sh record their arguments: the secret key of the host is in none of them
@@ -483,13 +483,13 @@ stub yaml-python "printf '%s\\n' \"\$*\" >> '${WORK}/python-args.log'; exec '${Y
 output="$(OS=Linux YAML_PYTHON="${WORK}/bin/yaml-python" zbr "${join_string}\n" join)"
 check "join enrolls the host" "0" "$?"
 rm -f "${WORK}/bin/python3" "${WORK}/bin/yaml-python"
-check_contains "join reports the label and the address" "enrolled in MCloud 192.168.50.2 as build-ua, its address is 192.168.30.2" "$output"
+check_contains "join reports the label and the address" "enrolled in MCloud 192.168.88.2 as host-2, its address is 192.168.77.2" "$output"
 check_contains "the enrollment goes to MCloud over HTTPS with the pinned key only" "--pinnedpubkey|sha256//${pin}|" "$(calls curl)"
-check_contains "the enrollment URL" "https://192.168.50.2:443/api/v1/nodes/enroll" "$(calls curl)"
+check_contains "the enrollment URL" "https://192.168.88.2:443/api/v1/nodes/enroll" "$(calls curl)"
 check_not_contains "the invite is not in the arguments of curl" "$invite" "$(calls curl)"
 body="$(cat "${WORK}/mcloud/enroll_input")"
 check_contains "the body has the invite" "\"invite\": \"${invite}\"" "$body"
-check_contains "the body has the label" "\"label\": \"build-ua\"" "$body"
+check_contains "the body has the label" "\"label\": \"host-2\"" "$body"
 secret="$(sed -n 's/^STF_ZMQ_CURVE_SECRET_KEY: "\(.*\)"$/\1/p' "$vars")"
 check "join makes the CURVE key of the host" "64" "${#secret}"
 check_contains "the body has the public key of the host" \
@@ -506,11 +506,11 @@ check_contains "the script takes no secret key as an argument, every user sees t
 check_contains "the script refuses an invalid secret key" "must be 64 hex characters" "$(echo abc | python3 "${REPO}/patch/curve_keygen.py" - 2>&1)"
 check "the secret key of the host is in no argument of python" "" "$(grep -F -- "$secret" "${WORK}/python-args.log")"
 check_contains "the arguments of python are recorded" "patch/settings.py set config/settings.yml -" "$(cat "${WORK}/python-args.log")"
-for line in 'MCLOUD_URL: "https://192.168.50.2:443"' "MCLOUD_TLS_PIN: \"${pin}\"" "MCLOUD_NODE_TOKEN: \"${node_token}\"" \
-  "STF_ZMQ_CURVE_SERVER_PUBLIC_KEY: \"${server_key}\"" 'PUBLIC_IP: "demo.zebrunner.farm"' 'PUBLIC_IP_PORT: "443"' \
-  'PUBLIC_IP_PROTOCOL: "https"' 'STF_PROVIDER_CONNECT_SUB: "tcp://192.168.50.2:7250"' \
-  'STF_PROVIDER_CONNECT_DEV_DEALER: "tcp://192.168.50.2:7260"' 'SELENIUM_HUB_HOST: "192.168.50.2"' \
-  'SELENIUM_HUB_PORT: "4446"' 'STF_PROVIDER_HOST: "192.168.30.2"'; do
+for line in 'MCLOUD_URL: "https://192.168.88.2:443"' "MCLOUD_TLS_PIN: \"${pin}\"" "MCLOUD_NODE_TOKEN: \"${node_token}\"" \
+  "STF_ZMQ_CURVE_SERVER_PUBLIC_KEY: \"${server_key}\"" 'PUBLIC_IP: "farm.example.com"' 'PUBLIC_IP_PORT: "443"' \
+  'PUBLIC_IP_PROTOCOL: "https"' 'STF_PROVIDER_CONNECT_SUB: "tcp://192.168.88.2:7250"' \
+  'STF_PROVIDER_CONNECT_DEV_DEALER: "tcp://192.168.88.2:7260"' 'SELENIUM_HUB_HOST: "192.168.88.2"' \
+  'SELENIUM_HUB_PORT: "4446"' 'STF_PROVIDER_HOST: "192.168.77.2"'; do
   check "join writes ${line%%:*}" "1" "$(grep -cxF -- "$line" "$vars")"
 done
 check "the settings are private" "600" "$(stat -c '%a' "$vars" 2> /dev/null || stat -f '%Lp' "$vars")"
@@ -532,9 +532,9 @@ rm -f "${WORK}/mcloud/enroll_exit"
 echo 403 > "${WORK}/mcloud/enroll_code"
 check_contains "a refused invite is explained" "MCloud refused the enrollment (HTTP 403)" "$(OS=Linux zbr "${join_string}\n" join)"
 echo 200 > "${WORK}/mcloud/enroll_code"
-enroll_answer "mcn1.other-host.$(printf '%043d' 0 | tr 0 n)" 192.168.30.2 > "${WORK}/mcloud/enroll_answer"
+enroll_answer "mcn1.other-host.$(printf '%043d' 0 | tr 0 n)" 192.168.77.2 > "${WORK}/mcloud/enroll_answer"
 check_contains "a token of another label is refused" "MCloud answered no valid token of this label" "$(OS=Linux zbr "${join_string}\n" join)"
-enroll_answer "$node_token" '192.168.30.2\nMCLOUD_NODE_TOKEN: x' > "${WORK}/mcloud/enroll_answer"
+enroll_answer "$node_token" '192.168.77.2\nMCLOUD_NODE_TOKEN: x' > "${WORK}/mcloud/enroll_answer"
 output="$(OS=Linux zbr "${join_string}\n" join)"
 check_contains "an answer cannot inject settings" "the address of this host is not a host name or address" "$output"
 check "a failed enrollment changes no setting" "same" "$(cmp -s "$vars" "${WORK}/vars.joined" && echo same)"
@@ -546,7 +546,7 @@ wg_server_key="$(printf '%042d' 0 | tr 0 S)A="
 # enroll_answer_wg <address> <server address> <network>: the answer of the enrollment of MCloud with the tunnel on
 enroll_answer_wg() {
   enroll_answer "$node_token" "$1" | sed 's/}$//'
-  printf ',"wireguard":{"endpoint":"demo.zebrunner.farm:51820","publicKey":"%s","serverAddress":"%s","address":"%s",' "$wg_server_key" "$2" "$1"
+  printf ',"wireguard":{"endpoint":"farm.example.com:51820","publicKey":"%s","serverAddress":"%s","address":"%s",' "$wg_server_key" "$2" "$1"
   printf '"network":"%s","persistentKeepalive":25}}' "$3"
 }
 enroll_answer_wg 10.234.0.2 10.234.0.1 10.234.0.0/24 > "${WORK}/mcloud/enroll_answer"
@@ -567,10 +567,10 @@ check_not_contains "the private WireGuard key is not sent" "$wg_private_key" "$(
 check_not_contains "the private WireGuard key is not printed" "$wg_private_key" "$output"
 check "the private WireGuard key is in no argument of python" "" "$(grep -F -- "$wg_private_key" "${WORK}/python-args.log")"
 for line in 'WG_ENABLED: true' 'WG_ADDRESS: "10.234.0.2"' 'WG_SERVER_ADDRESS: "10.234.0.1"' "WG_SERVER_PUBLIC_KEY: \"${wg_server_key}\"" \
-  'WG_ENDPOINT: "demo.zebrunner.farm:51820"' 'WG_NETWORK: "10.234.0.0/24"' 'WG_PERSISTENT_KEEPALIVE: 25' \
+  'WG_ENDPOINT: "farm.example.com:51820"' 'WG_NETWORK: "10.234.0.0/24"' 'WG_PERSISTENT_KEEPALIVE: 25' \
   'STF_PROVIDER_HOST: "10.234.0.2"' 'SELENIUM_HUB_HOST: "10.234.0.1"' 'SELENIUM_HUB_PORT: "4446"' \
   'STF_PROVIDER_CONNECT_SUB: "tcp://10.234.0.1:7250"' 'STF_PROVIDER_CONNECT_PUSH: "tcp://10.234.0.1:7270"' \
-  'MCLOUD_URL: "https://192.168.50.2:443"' 'PUBLIC_IP: "demo.zebrunner.farm"'; do
+  'MCLOUD_URL: "https://192.168.88.2:443"' 'PUBLIC_IP: "farm.example.com"'; do
   check "the tunnel: join writes ${line%%:*}" "1" "$(grep -cxF -- "$line" "$vars")"
 done
 check "the settings with the private WireGuard key are private" "600" "$(stat -c '%a' "$vars" 2> /dev/null || stat -f '%Lp' "$vars")"
@@ -584,11 +584,11 @@ check_contains "an answer cannot inject settings with the key of the tunnel" "MC
   "$(OS=Linux zbr "${join_string}\n" join)"
 check "a failed enrollment with the tunnel changes no setting" "same" "$(cmp -s "$vars" "${WORK}/vars.wireguard" && echo same)"
 # MCloud turned the tunnel off: a new join clears the settings of the tunnel, the private key too
-enroll_answer "$node_token" 192.168.30.2 > "${WORK}/mcloud/enroll_answer"
+enroll_answer "$node_token" 192.168.77.2 > "${WORK}/mcloud/enroll_answer"
 OS=Linux zbr "${join_string}\n" join > /dev/null
 check "the tunnel off: join turns it off" "1" "$(grep -cxF 'WG_ENABLED: false' "$vars")"
 check "the tunnel off: the private WireGuard key is removed" "1" "$(grep -cx 'WG_PRIVATE_KEY:' "$vars")"
-check "the tunnel off: the endpoints of the join string again" "1" "$(grep -cxF 'STF_PROVIDER_CONNECT_SUB: "tcp://192.168.50.2:7250"' "$vars")"
+check "the tunnel off: the endpoints of the join string again" "1" "$(grep -cxF 'STF_PROVIDER_CONNECT_SUB: "tcp://192.168.88.2:7250"' "$vars")"
 cp "${WORK}/vars.joined" "$vars"
 chmod 600 "$vars"
 rm -f "${vars}".bak-join-*
@@ -656,17 +656,17 @@ cp "${WORK}/bin/docker" "${WORK}/docker"
 # shellcheck disable=SC2016
 stub docker '[[ "$1" == "inspect" ]] && exit 1
 exit 0'
-echo "demo.zebrunner.farm 192.168.50.2" > "${WORK}/net/hosts"
-echo "192.168.30.2" > "${WORK}/net/local"
-echo "192.168.30.2" > "${WORK}/net/source"
+echo "farm.example.com 192.168.88.2" > "${WORK}/net/hosts"
+echo "192.168.77.2" > "${WORK}/net/local"
+echo "192.168.77.2" > "${WORK}/net/source"
 : > "${WORK}/net/closed"
 # the answer of MCloud about this host: a bound present device and an unbound absent one
 self_answer() {
-  printf '{"label":"build-ua","address":"%s","status":"active","devices":[' "$1"
+  printf '{"label":"host-2","address":"%s","status":"active","devices":[' "$1"
   printf '{"serial":"R28M1384YQY","platform":"android","present":true,"bound":true},'
   printf '{"serial":"emu1","platform":"android","present":false,"bound":false}]}'
 }
-self_answer 192.168.30.2 > "${WORK}/mcloud/self_answer"
+self_answer 192.168.77.2 > "${WORK}/mcloud/self_answer"
 echo 200 > "${WORK}/mcloud/self_code"
 # doctor_run: ./zebrunner.sh doctor of a Linux host without the deployed files
 doctor_run() {
@@ -690,22 +690,22 @@ chmod 600 "$vars"
 reset_calls
 output="$(doctor_run)"
 check "an enrolled host passes" "0" "$?"
-check_contains "the enrollment is checked with MCloud" "this host is enrolled and active in MCloud as build-ua" "$output"
+check_contains "the enrollment is checked with MCloud" "this host is enrolled and active in MCloud as host-2" "$output"
 check_contains "the check goes to MCLOUD_URL with the pinned key" "--pinnedpubkey|sha256//${pin}|" "$(calls curl)"
-check_contains "the check URL" "https://192.168.50.2:443/api/v1/nodes/self" "$(calls curl)"
+check_contains "the check URL" "https://192.168.88.2:443/api/v1/nodes/self" "$(calls curl)"
 # a certificate of a public CA (MCLOUD_TLS_PUBLIC of the deploy): the CAs of the system and the name PUBLIC_IP on the
 # address of MCLOUD_URL, no pin (README.md#tls-of-mcloud)
 echo "MCLOUD_TLS_PUBLIC=true" > "${WORK}/farm.env"
 reset_calls
-check_contains "a public CA: the enrollment is checked" "this host is enrolled and active in MCloud as build-ua" "$(doctor_run)"
+check_contains "a public CA: the enrollment is checked" "this host is enrolled and active in MCloud as host-2" "$(doctor_run)"
 check_contains "a public CA: the name PUBLIC_IP on the address of MCLOUD_URL with the CAs of the system" \
-  "-sS|--connect-to|demo.zebrunner.farm:443:192.168.50.2:443|--max-time|15|-H|@-|https://demo.zebrunner.farm:443/api/v1/nodes/self|" "$(calls curl)"
-check_contains "a public CA: the check URL" "https://demo.zebrunner.farm:443/api/v1/nodes/self" "$(calls curl)"
+  "-sS|--connect-to|farm.example.com:443:192.168.88.2:443|--max-time|15|-H|@-|https://farm.example.com:443/api/v1/nodes/self|" "$(calls curl)"
+check_contains "a public CA: the check URL" "https://farm.example.com:443/api/v1/nodes/self" "$(calls curl)"
 check_not_contains "a public CA: no pin" "pinnedpubkey" "$(calls curl)"
 check_not_contains "a public CA: never without a verification" "|-k|" "$(calls curl)"
 echo 60 > "${WORK}/mcloud/self_exit"
 check_contains "a public CA: a certificate the CAs of the system refuse is a problem" \
-  "the certificate of MCloud https://demo.zebrunner.farm:443 (on https://192.168.50.2:443) is not valid with the CAs of this host" \
+  "the certificate of MCloud https://farm.example.com:443 (on https://192.168.88.2:443) is not valid with the CAs of this host" \
   "$(doctor_run)"
 rm -f "${WORK}/mcloud/self_exit" "${WORK}/farm.env"
 reset_calls
@@ -714,8 +714,8 @@ check_not_contains "the token is not in the arguments of curl" "$node_token" "$(
 check_contains "the devices of STF are counted" "STF knows 2 devices of this host, 1 bound to it" "$output"
 check_contains "an unbound device is reported" "STF refuses the device emu1 (android) of this host" "$output"
 check_contains "an absent device is reported" "STF knows the device emu1 (android), it is not connected now" "$output"
-check_contains "the endpoints of the server are checked" "mcloud-grid (SELENIUM_HUB_HOST): 192.168.50.2:4446 (192.168.50.2) accepts connections" "$output"
-check_contains "an address of this host" "STF_PROVIDER_HOST 192.168.30.2 is an address of this host" "$output"
+check_contains "the endpoints of the server are checked" "mcloud-grid (SELENIUM_HUB_HOST): 192.168.88.2:4446 (192.168.88.2) accepts connections" "$output"
+check_contains "an address of this host" "STF_PROVIDER_HOST 192.168.77.2 is an address of this host" "$output"
 check_contains "not deployed agent" "zebrunner-farm is not deployed" "$output"
 check_contains "doctor starts with the banner" "[ ZEBRUNNER ] MCloud Agent doctor" "$output"
 check_contains "the checks are grouped in sections, badges without colors" "[ HOST ] ---" "$output"
@@ -738,12 +738,12 @@ check_contains "a flapping USB port is reported with its counts" "USB port 1-6.4
 check_contains "the fix of a flapping USB port" "zebrunner-farm doctor usb-stats: the details and the hint" "$usb_output"
 check_contains "no USB device of the farm is missing" "every USB device of the farm is on USB" "$usb_output"
 # a USB device of the farm that is not on USB: a warning with the last port of the kernel log
-printf '%s\n' "id=R28M1384YQY|os=android|name=Galaxy|location=S3_A1|connection=usb" \
+printf '%s\n' "id=R28M1384YQY|os=android|name=Galaxy|location=R2_A1|connection=usb" \
   "id=emu1|os=android|name=Emu|location=|connection=android-sim" > "${WORK}/devices.txt"
 usb_output="$(doctor_run)"
 check "a device not on USB is a warning, not a problem" "0" "$?"
 check_contains "a device not on USB is reported with its last port" \
-  "Galaxy (S3_A1) R28M1384YQY is not on USB (last seen $(date -d yesterday +%F 2> /dev/null || date -v-1d +%F) 10:11:00 on 1-6.4.2)" \
+  "Galaxy (R2_A1) R28M1384YQY is not on USB (last seen $(date -d yesterday +%F 2> /dev/null || date -v-1d +%F) 10:11:00 on 1-6.4.2)" \
   "$usb_output"
 check_contains "the fix of a device not on USB" "zebrunner-farm doctor usb-map shows the hubs and the free ports" "$usb_output"
 check_not_contains "a simulator is not on USB" "Emu is not on USB" "$usb_output"
@@ -780,51 +780,51 @@ for secret in "$node_token" "$(sed -n 's/^STF_ZMQ_CURVE_SECRET_KEY: "\(.*\)"$/\1
   check_not_contains "a secret is not printed" "$secret" "$output"
 done
 
-self_answer 192.168.30.9 > "${WORK}/mcloud/self_answer"
+self_answer 192.168.77.9 > "${WORK}/mcloud/self_answer"
 check_contains "another address of the host in MCloud is a problem" \
-  "STF_PROVIDER_HOST 192.168.30.2 is not the address of this host in MCloud (192.168.30.9)" "$(doctor_run)"
-self_answer 192.168.30.2 > "${WORK}/mcloud/self_answer"
+  "STF_PROVIDER_HOST 192.168.77.2 is not the address of this host in MCloud (192.168.77.9)" "$(doctor_run)"
+self_answer 192.168.77.2 > "${WORK}/mcloud/self_answer"
 echo 401 > "${WORK}/mcloud/self_code"
 check_contains "an unknown token is a problem" "MCloud does not know the token of this host" "$(doctor_run)"
 echo 403 > "${WORK}/mcloud/self_code"
 check_contains "a revoked host is a problem" "MCloud revoked this host" "$(doctor_run)"
 echo 200 > "${WORK}/mcloud/self_code"
 echo 90 > "${WORK}/mcloud/self_exit"
-check_contains "another TLS key of MCloud is a problem" "the TLS key of MCloud https://192.168.50.2:443 is not the pinned one" "$(doctor_run)"
+check_contains "another TLS key of MCloud is a problem" "the TLS key of MCloud https://192.168.88.2:443 is not the pinned one" "$(doctor_run)"
 rm -f "${WORK}/mcloud/self_exit"
 
 # the public address of a NAT as the address of the host while MCloud is in its network
-sed -i.bak 's/^STF_PROVIDER_HOST:.*/STF_PROVIDER_HOST: "185.237.20.136"/' "$vars" && rm -f "${vars}.bak"
-self_answer 185.237.20.136 > "${WORK}/mcloud/self_answer"
+sed -i.bak 's/^STF_PROVIDER_HOST:.*/STF_PROVIDER_HOST: "1.2.3.4"/' "$vars" && rm -f "${vars}.bak"
+self_answer 1.2.3.4 > "${WORK}/mcloud/self_answer"
 output="$(doctor_run)"
 check "a broken agent fails" "1" "$?"
 check "the summary counts the problem" "  $(grep -c '^   ok ' <<< "$output") ok, $(grep -c '^   warn ' <<< "$output") warn, 1 fail" \
   "$(grep -E '^  [0-9]+ ok, [0-9]+ warn, [0-9]+ fail$' <<< "$output")"
 check_contains "the advice of a problem" "1 problems and" "$output"
 check_contains "the public address of a NAT in the network of the server is a problem" \
-  "STF_PROVIDER_HOST 185.237.20.136 (185.237.20.136) is a public address of a NAT" "$output"
+  "STF_PROVIDER_HOST 1.2.3.4 (1.2.3.4) is a public address of a NAT" "$output"
 check_contains "a new invite with the address of this host in that network is the fix" \
-  "a new invite of this host with the address 192.168.30.2 (./zebrunner.sh node-invite <label> 192.168.30.2 of mcloud)" "$output"
+  "a new invite of this host with the address 192.168.77.2 (./zebrunner.sh node-invite <label> 192.168.77.2 of mcloud)" "$output"
 cp "${WORK}/vars.joined" "$vars"
 chmod 600 "$vars"
-self_answer 192.168.30.2 > "${WORK}/mcloud/self_answer"
+self_answer 192.168.77.2 > "${WORK}/mcloud/self_answer"
 
 # the remote debug through the adb relay of mcloud
 printf '%s\n' "id=emu1|os=android|name=Emu|location=loc|appium_port=7471|adb_port=7472|min_port=7475|max_port=7480|connection=android-sim|wda_file=/dev/null|wda_bundleid=x|address=host:5557|wda_port=|mjpeg_port=|connect_port=" > "${WORK}/devices.txt"
 check_contains "the deployed devices are checked" "Emu: no running container" "$(doctor_run)"
 check_contains "the remote debug of a private address is explained" \
-  "adb connect of STF (the remote debug) reaches 192.168.30.2 from its network only" "$(doctor_run)"
-sed -i.bak 's/^REMOTE_CONNECT_HOST:.*/REMOTE_CONNECT_HOST: demo.zebrunner.farm/' "$vars" && rm -f "${vars}.bak"
+  "adb connect of STF (the remote debug) reaches 192.168.77.2 from its network only" "$(doctor_run)"
+sed -i.bak 's/^REMOTE_CONNECT_HOST:.*/REMOTE_CONNECT_HOST: farm.example.com/' "$vars" && rm -f "${vars}.bak"
 check_contains "the adb relay is checked on the remote debug port of the devices" \
-  "adb relay of mcloud (REMOTE_CONNECT_HOST): demo.zebrunner.farm:7476 (192.168.50.2) accepts connections" "$(doctor_run)"
+  "adb relay of mcloud (REMOTE_CONNECT_HOST): farm.example.com:7476 (192.168.88.2) accepts connections" "$(doctor_run)"
 printf '%s\n' "id=emu1|os=android|name=Emu|location=loc|appium_port=7471|adb_port=7472|min_port=7475|max_port=7480|connection=android-sim|wda_file=/dev/null|wda_bundleid=x|address=host:5557|wda_port=|mjpeg_port=|connect_port=7499" > "${WORK}/devices.txt"
-check_contains "connect_port is the remote debug port" "the remote debug ports of this host (ADB_RELAY_PORTS of mcloud must have them): 192.168.30.2:7499" "$(doctor_run)"
-echo "demo.zebrunner.farm:7499" > "${WORK}/net/closed"
+check_contains "connect_port is the remote debug port" "the remote debug ports of this host (ADB_RELAY_PORTS of mcloud must have them): 192.168.77.2:7499" "$(doctor_run)"
+echo "farm.example.com:7499" > "${WORK}/net/closed"
 check_contains "a missing relay tells the setting of mcloud" "ADB_RELAY=true of .env of mcloud" "$(doctor_run)"
 : > "${WORK}/net/closed"
 check_contains "the relay needs the address of the server for the allowlist" \
   "the adb relay of mcloud sends the address of the user in a PROXY protocol header, taken from STF_CONNECT_PROXY_FROM only" "$(doctor_run)"
-echo "STF_CONNECT_PROXY_FROM: 192.168.50.2" >> "$vars"
+echo "STF_CONNECT_PROXY_FROM: 192.168.88.2" >> "$vars"
 check_not_contains "with STF_CONNECT_PROXY_FROM" "STF_CONNECT_PROXY_FROM only" "$(doctor_run)"
 sed -i.bak '/^STF_CONNECT_PROXY_FROM:/d' "$vars" && rm -f "${vars}.bak"
 echo "STF_CONNECT_ALLOWLIST: false" >> "$vars"
@@ -835,14 +835,14 @@ cp "${WORK}/vars.joined" "$vars"
 chmod 600 "$vars"
 
 # MCloud on this machine: the devices must not use its ports
-echo "192.168.50.2" >> "${WORK}/net/local"
+echo "192.168.88.2" >> "${WORK}/net/local"
 printf '%s\n' "id=emu1|os=android|name=Emu|location=loc|appium_port=4446|adb_port=7472|min_port=7475|max_port=7480|connection=android-sim|wda_file=/dev/null|wda_bundleid=x|address=host:5557|wda_port=|mjpeg_port=|connect_port=" > "${WORK}/devices.txt"
 output="$(doctor_run)"
-check_contains "MCloud on this machine is reported" "MCloud runs on this machine (192.168.50.2)" "$output"
+check_contains "MCloud on this machine is reported" "MCloud runs on this machine (192.168.88.2)" "$output"
 check_contains "a port of MCloud used by a device is a problem" "the devices use the ports 4446 of MCloud on this machine" "$output"
 printf '%s\n' "id=emu1|os=android|name=Emu|location=loc|appium_port=7471|adb_port=7472|min_port=7475|max_port=7480|connection=android-sim|wda_file=/dev/null|wda_bundleid=x|address=host:5557|wda_port=|mjpeg_port=|connect_port=" > "${WORK}/devices.txt"
 check_contains "no port of MCloud used by the devices" "the devices use no port of MCloud on this machine" "$(doctor_run)"
-echo "192.168.30.2" > "${WORK}/net/local"
+echo "192.168.77.2" > "${WORK}/net/local"
 rm -f "${WORK}/devices.txt"
 
 # the iOS simulators of macOS (README.md#ios-simulators): ssh answers the simulators of the user of the simulators from
@@ -926,7 +926,7 @@ echo "10.234.0.1:4446" > "${WORK}/net/closed"
 check_contains "mcloud-grid not answering through the tunnel is a problem" \
   "mcloud-grid through the tunnel (WG_SERVER_ADDRESS): 10.234.0.1:4446 (10.234.0.1) does not accept connections" "$(doctor_run)"
 : > "${WORK}/net/closed"
-echo "192.168.30.2" > "${WORK}/net/local"
+echo "192.168.77.2" > "${WORK}/net/local"
 output="$(doctor_run)"
 check "the tunnel down fails" "1" "$?"
 check_contains "the interface of the tunnel is down" "the interface mcloud-node is down: WG_ADDRESS 10.234.0.2 is not an address of this host" "$output"
@@ -934,8 +934,8 @@ check_contains "the fix of the tunnel down" "sudo systemctl restart wg-quick@mcl
 sed -i.bak 's/^WG_SERVER_PUBLIC_KEY:.*/WG_SERVER_PUBLIC_KEY: "abc"/' "$vars" && rm -f "${vars}.bak"
 check_contains "an invalid WireGuard key is a problem" "WG_SERVER_PUBLIC_KEY is not a WireGuard key of ./zebrunner.sh join" "$(doctor_run)"
 rm -f "${WORK}/bin/wg"
-echo "192.168.30.2" > "${WORK}/net/source"
-self_answer 192.168.30.2 > "${WORK}/mcloud/self_answer"
+echo "192.168.77.2" > "${WORK}/net/source"
+self_answer 192.168.77.2 > "${WORK}/mcloud/self_answer"
 cp "${WORK}/vars.joined" "$vars"
 chmod 600 "$vars"
 
@@ -948,7 +948,7 @@ if command -v ansible > /dev/null 2>&1; then
       --extra-vars "@${AGENT}/versions.yml" --extra-vars "@${vars}" "$@"
   }
   cp "$FARM_SCRIPT" "${WORK}/farm"
-  render_farm_env --extra-vars "STF_PROVIDER_HOST=185.237.20.136" || exit 1
+  render_farm_env --extra-vars "STF_PROVIDER_HOST=1.2.3.4" || exit 1
   check_contains "a deployment with other settings is reported" "zebrunner-farm is deployed with other values of STF_PROVIDER_HOST" "$(doctor_run)"
   render_farm_env --extra-vars "DEVICE_VERSION=0.1" || exit 1
   check_contains "a deployment with another version is reported" "zebrunner-farm is deployed with other values of DEVICE_VERSION" "$(doctor_run)"
@@ -981,7 +981,7 @@ check_contains "a certificate of a public CA" "a public CA signs the certificate
 check_contains "a certificate of a public CA: the pin is not used (STF_TLS_PIN)" \
   "info public certificate, TLS pin not used" "$output"
 check_not_contains "a certificate of a public CA: the containers get no pin" "send the node token only to the pinned TLS key" "$output"
-check "a certificate of a public CA: no option of tlstrust.py" "demo.zebrunner.farm 443 ${pin}" "$(tail -n 1 "${WORK}/tls-args")"
+check "a certificate of a public CA: no option of tlstrust.py" "farm.example.com 443 ${pin}" "$(tail -n 1 "${WORK}/tls-args")"
 echo "STF_TLS_PINNED=true" > "${WORK}/farm.env"
 check_contains "a deploy with the pin for a certificate of a public CA now is reported" \
   "zebrunner-farm is deployed with the TLS pin for the containers of STF, the certificate of MCloud does not use it now" "$(doctor_run)"
@@ -1036,12 +1036,12 @@ check_contains "an acknowledged STF_TLS_INSECURE is a warning" \
   "warn STF_TLS_INSECURE: the containers of STF do not verify the certificate of MCloud (acknowledged)" "$output"
 check_not_contains "an acknowledged STF_TLS_INSECURE is no problem" "FAIL STF_TLS_INSECURE" "$output"
 sed -i.bak -e '/^STF_TLS_INSECURE:/d' -e '/^STF_TLS_INSECURE_ACKNOWLEDGED:/d' "$vars" && rm -f "${vars}.bak"
-echo "192.168.50.2:4446" > "${WORK}/net/closed"
-check_contains "a closed port is a problem" "192.168.50.2:4446 (192.168.50.2) does not accept connections: Connection refused" "$(doctor_run)"
+echo "192.168.88.2:4446" > "${WORK}/net/closed"
+check_contains "a closed port is a problem" "192.168.88.2:4446 (192.168.88.2) does not accept connections: Connection refused" "$(doctor_run)"
 : > "${WORK}/net/closed"
 echo "mcloud.other.com 10.0.0.1" > "${WORK}/net/hosts"
-check_contains "an unresolved server is a problem" "MCloud (PUBLIC_IP): demo.zebrunner.farm is not resolved" "$(doctor_run)"
-echo "demo.zebrunner.farm 192.168.50.2" > "${WORK}/net/hosts"
+check_contains "an unresolved server is a problem" "MCloud (PUBLIC_IP): farm.example.com is not resolved" "$(doctor_run)"
+echo "farm.example.com 192.168.88.2" > "${WORK}/net/hosts"
 
 sed -i.bak 's/^MCLOUD_NODE_TOKEN:.*/MCLOUD_NODE_TOKEN: "mcn1.x"/' "$vars" && rm -f "${vars}.bak"
 check_contains "an invalid token is a problem" "MCLOUD_NODE_TOKEN is not a token of ./zebrunner.sh join" "$(doctor_run)"

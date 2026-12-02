@@ -23,7 +23,7 @@ wireguard="{\"WG_ENABLED\": true, \"WG_PRIVATE_KEY\": \"$(printf '%042d' 0 | tr 
   \"WG_ADDRESS\": \"10.234.0.2\", \"WG_SERVER_ADDRESS\": \"10.234.0.1\", \"WG_ENDPOINT\": \"mcloud.example.com:51820\",
   \"WG_NETWORK\": \"10.234.0.0/24\", \"STF_PROVIDER_HOST\": \"10.234.0.2\"}"
 secret_key="$(printf '%064d' 0 | tr 0 b)"
-node_token="mcn1.build-ua.$(printf '%043d' 0 | tr 0 A)"
+node_token="mcn1.host-2.$(printf '%043d' 0 | tr 0 A)"
 
 # make_play <role>: a playbook dir using the role from the repo with the example settings and devices of the role in its
 # config/ (as ./zebrunner.sh setup makes them), the obligatory settings of the node enrollment set as ./zebrunner.sh join
@@ -40,10 +40,10 @@ make_play() {
   if [[ -f "${REPO}/config/$1.yml.original" ]]; then
     cp "${REPO}/config/$1.yml.original" "${dir}/config/devices.yml"
     sed -e "s/^MCLOUD_NODE_TOKEN:.*/MCLOUD_NODE_TOKEN: \"${node_token}\"/" \
-      -e 's/^STF_PROVIDER_HOST:.*/STF_PROVIDER_HOST: "192.168.30.2"/' -e 's/^PUBLIC_IP:.*/PUBLIC_IP: "mcloud.example.com"/' \
-      -e 's|^STF_PROVIDER_CONNECT_SUB:.*|STF_PROVIDER_CONNECT_SUB: "tcp://192.168.50.2:7250"|' \
-      -e 's|^STF_PROVIDER_CONNECT_PUSH:.*|STF_PROVIDER_CONNECT_PUSH: "tcp://192.168.50.2:7270"|' \
-      -e 's/^SELENIUM_HUB_HOST:.*/SELENIUM_HUB_HOST: "192.168.50.2"/' -e 's/^SELENIUM_HUB_PORT:.*/SELENIUM_HUB_PORT: "4446"/' \
+      -e 's/^STF_PROVIDER_HOST:.*/STF_PROVIDER_HOST: "192.168.77.2"/' -e 's/^PUBLIC_IP:.*/PUBLIC_IP: "mcloud.example.com"/' \
+      -e 's|^STF_PROVIDER_CONNECT_SUB:.*|STF_PROVIDER_CONNECT_SUB: "tcp://192.168.88.2:7250"|' \
+      -e 's|^STF_PROVIDER_CONNECT_PUSH:.*|STF_PROVIDER_CONNECT_PUSH: "tcp://192.168.88.2:7270"|' \
+      -e 's/^SELENIUM_HUB_HOST:.*/SELENIUM_HUB_HOST: "192.168.88.2"/' -e 's/^SELENIUM_HUB_PORT:.*/SELENIUM_HUB_PORT: "4446"/' \
       -e "s/^STF_ZMQ_CURVE_SERVER_PUBLIC_KEY:.*/STF_ZMQ_CURVE_SERVER_PUBLIC_KEY: \"${server_key}\"/" \
       -e "s/^STF_ZMQ_CURVE_SECRET_KEY:.*/STF_ZMQ_CURVE_SECRET_KEY: \"${secret_key}\"/" \
       "${REPO}/config/settings.yml.original" > "${dir}/config/settings.yml"
