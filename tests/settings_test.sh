@@ -21,7 +21,7 @@ YAML
 cat > "${WORK}/settings.yml" << 'YAML'
 ---
 # a comment
-PUBLIC_IP: "demo.example.net" # the public name
+PUBLIC_IP: "farm.example.com" # the public name
 PUBLIC_IP_PORT: 443
 S3_SECRET: 'a#b: c'
 WDA_FILE:
@@ -34,7 +34,7 @@ devices:
   - id: a
 YAML
 output="$(settings dump "${WORK}/defaults.yml" "${WORK}/settings.yml")"
-check_contains "the quotes and the comment are not in the value" $'\n'"PUBLIC_IP=demo.example.net"$'\n' $'\n'"${output}"$'\n'
+check_contains "the quotes and the comment are not in the value" $'\n'"PUBLIC_IP=farm.example.com"$'\n' $'\n'"${output}"$'\n'
 check_contains "a number" "PUBLIC_IP_PORT=443" "$output"
 check_contains "'#' and ':' in quotes are the value" "S3_SECRET=a#b: c" "$output"
 check_contains "an empty value" $'\n'"WDA_FILE="$'\n' $'\n'"${output}"$'\n'

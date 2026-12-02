@@ -486,12 +486,12 @@ A device that loses its USB connection again and again (a worn cable, a worn por
 USB stability, 7 days (2026-11-11 .. 2026-11-18), threshold 10 disconnects/day
 
 PORT         DEVICE                                 DISC  MAX/DAY  ERRORS  NOT_A_NODE  VERDICT
-1-6.4.2      iPhone_15_Pro_Max (L3_A1)               517      188       3         214  port: different devices flapped here: Samsung_Note_10 (L3_A2), iPhone_15_Pro_Max (L3_A1)
-1-13.4.2     Samsung_Note_10 (L3_A2)                   1        1       0           0  ok
+1-6.4.2      iPhone_15_Pro_Max (R2_A1)               517      188       3         214  port: different devices flapped here: Samsung_Note_10 (R2_A2), iPhone_15_Pro_Max (R2_A1)
+1-13.4.2     Samsung_Note_10 (R2_A2)                   1        1       0           0  ok
 
 Ports held by more than one device in the period:
-1-6.4.2      Samsung_Note_10 (L3_A2) until 2026-11-07, iPhone_15_Pro_Max (L3_A1) since 2026-11-07
-1-13.4.2     iPhone_15_Pro_Max (L3_A1) until 2026-11-07, Samsung_Note_10 (L3_A2) since 2026-11-07
+1-6.4.2      Samsung_Note_10 (R2_A2) until 2026-11-07, iPhone_15_Pro_Max (R2_A1) since 2026-11-07
+1-13.4.2     iPhone_15_Pro_Max (R2_A1) until 2026-11-07, Samsung_Note_10 (R2_A2) since 2026-11-07
 ```
 
 - `DISC` the disconnections of the port, `MAX/DAY` the most of a day, `ERRORS` the errors of the USB protocol (`-71`, `-110`, `-32`, `-62`), `NOT_A_NODE` the failed starts of the containers of its device (`not a device node` of the docker log: the device was gone again); the device is the last one of the port (by its serial: the adb serial of Android, the UDID of iOS without its dash), an unknown device is one that is not in the devices list.
@@ -512,10 +512,10 @@ build-01: 1 hubs (+1 built in), 5 of 10 ports used, 0 farm devices not on USB
 
 3-2 (USB3 4-2), 10 ports, 2109:2813+2109:2813+2109:2813, 0000:02:00.0 Renesas Technology Corp. uPD720201 USB 3.0 Host Controller (rev 03)
    1 3-2.1              -- empty --
-   2 3-2.2        480M  iPhone_15 (L1_E1)                        00008120-0010A1B2C3D4E5F6
+   2 3-2.2        480M  iPhone_15 (R1_E1)                        00008120-0010A1B2C3D4E5F6
    3 3-2.3.1            -- empty --
    ...
-   7 3-2.4.1      480M  Samsung_Galaxy_S24 (L1_A1)               R3CX00000AA
+   7 3-2.4.1      480M  Samsung_Galaxy_S24 (R1_A1)               R3CX00000AA
 
 Host ports, 0000:00:14.0 Intel Corporation Raptor Lake USB 3.2 Gen 2x2 (20 Gb/s) XHCI Host Controller (rev 11)
      1-8          480M  iPhone_15_Pro                            00008120-0010B2C3D4E5F6A7

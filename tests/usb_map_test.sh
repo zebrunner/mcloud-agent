@@ -20,7 +20,7 @@ id=00008110-000A1B2C3D4E0001|os=ios|name=iPhone_15|location=rack_2|connection=us
 id=TAB123|os=android|name=Galaxy_Tab|location=|connection=usb
 id=MOTO1|os=android|name=Moto|location=|connection=usb
 id=VIA1|os=android|name=Pixel_8|location=|connection=usb
-id=R5CW0000000|os=android|name=Samsung_S22|location=L3_B2|connection=usb
+id=R5CW000000A|os=android|name=Samsung_S22|location=R2_B2|connection=usb
 id=192.168.1.50|os=android|name=WiFi|location=|connection=wireless
 id=00008110-000A1B2C3D4E0009|os=ios|name=AppleTV|location=|connection=proxy
 EOF
@@ -114,7 +114,7 @@ mkdir -p "${SYSFS}/1-6.1:1.0"
 today="$(date +%F)"
 cat > "$USB_STATS_KERNEL_LOG" << EOF
 ${today}T04:00:00+0100 host kernel: usb 1-9.3: new high-speed USB device number 7 using xhci_hcd
-${today}T04:00:01+0100 host kernel: usb 1-9.3: SerialNumber: R5CW0000000
+${today}T04:00:01+0100 host kernel: usb 1-9.3: SerialNumber: R5CW000000A
 ${today}T05:03:19+0100 host kernel: usb 1-9.3: USB disconnect, device number 7
 ${today}T06:00:00+0100 host kernel: usb 1-6.1: SerialNumber: R58M1234
 ${today}T06:01:00+0100 host kernel: usb 1-6.1: USB disconnect, device number 8
@@ -181,7 +181,7 @@ check "the free ports of the hubs, not of the built-in ones" \
   "$(json '" ".join(r["free_ports"])')"
 check "the used ports" "8 of 36" "$(json 'str(r["used"]) + " of " + str(r["ports"])')"
 check "the farm devices not on USB: the USB ones only, with their last port and time" \
-  "Samsung_S22 L3_B2 1-9.3 ${today} 05:03:19" \
+  "Samsung_S22 R2_B2 1-9.3 ${today} 05:03:19" \
   "$(json '" ".join(str(d[k]) for d in r["not_on_usb"] for k in ("name", "location", "last_port", "last_seen"))')"
 check "no disconnects without --days" "False" "$(json '"disconnects" in r["hubs"][0]["slots"][0]')"
 
@@ -201,7 +201,7 @@ check_contains "a built-in hub" "1-13, 4 ports, built in, 05e3:0608" "$OUT"
 check_contains "the host ports" "Host ports, 0000:7f:1f.7 Test xHCI Host Controller (rev 01)" "$OUT"
 check_contains "a device of a host port" "     1-3          480M  Moto                                     MOTO1" "$OUT"
 check_contains "the free ports" "Free ports: 1-6.2 1-6.3 1-6.4.1" "$OUT"
-check_contains "a device not on USB" "Not on USB: Samsung_S22 (L3_B2) R5CW0000000 (last seen ${today} 05:03:19 on 1-9.3)" "$OUT"
+check_contains "a device not on USB" "Not on USB: Samsung_S22 (R2_B2) R5CW000000A (last seen ${today} 05:03:19 on 1-9.3)" "$OUT"
 
 section "the options"
 map --days 7 --json
@@ -213,7 +213,7 @@ map --days 7
 check_contains "--days: next to the device" "R58M1234  disc7d=3" "$OUT"
 map --summary
 check "--summary: a line per device not on USB" \
-  "Samsung_S22 (L3_B2) R5CW0000000 is not on USB (last seen ${today} 05:03:19 on 1-9.3)" "$OUT"
+  "Samsung_S22 (R2_B2) R5CW000000A is not on USB (last seen ${today} 05:03:19 on 1-9.3)" "$OUT"
 check "--summary: status 1" "1" "$STATUS"
 map --json --device Pixel_7
 check "--device: the hubs of the device" "1-6" "$(json '" ".join(h["path"] for h in r["hubs"])')"
@@ -232,7 +232,7 @@ check_contains "every farm device on USB" ", 0 farm devices not on USB" "$OUT"
 section "the kernel log"
 USB_STATS_KERNEL_LOG="${WORK}/missing.log" map
 check "an unreadable kernel log: still the map" "1" "$STATUS"
-check_contains "an unreadable kernel log: the device without its last port" "Not on USB: Samsung_S22 (L3_B2) R5CW0000000"$'\n' "${OUT}"$'\n'
+check_contains "an unreadable kernel log: the device without its last port" "Not on USB: Samsung_S22 (R2_B2) R5CW000000A"$'\n' "${OUT}"$'\n'
 check_contains "an unreadable kernel log is explained" "The kernel log is not readable" "$OUT"
 USB_MAP_SYSFS="${WORK}/nothing" map
 check "no sysfs: status 2" "2" "$STATUS"

@@ -9,12 +9,12 @@ require_cmd ansible
 cat > "${WORK}/devices.txt" << 'EOF'
 id=R28M1384YQY|os=android|name=Galaxy|location=loc|appium_port=7421|adb_port=7422|min_port=7425|max_port=7430|connection=usb|wda_file=/dev/null|wda_bundleid=x|address=|wda_port=|mjpeg_port=|connect_port=
 id=192.168.1.50|os=android|name=WiFi|location=loc|appium_port=7431|adb_port=7432|min_port=7435|max_port=7440|connection=wireless|wda_file=/dev/null|wda_bundleid=x|address=|wda_port=|mjpeg_port=|connect_port=
-id=00008020-000F0E0D0C0B002E|os=ios|name=iPhone_XR|location=loc|appium_port=7441|adb_port=7442|min_port=7445|max_port=7450|connection=usb|wda_file=/dev/null|wda_bundleid=com.facebook.WebDriverAgentRunner.xctrunner|address=|wda_port=|mjpeg_port=|connect_port=
-id=00008120-000B0C0D0E0F201E|os=ios|name=iPhone_15|location=loc|appium_port=7451|adb_port=7452|min_port=7455|max_port=7460|connection=usb|wda_file=/dev/null|wda_bundleid=com.facebook.WebDriverAgentRunner.xctrunner|address=|wda_port=|mjpeg_port=|connect_port=
+id=00008020-000A1B2C3D4E002E|os=ios|name=iPhone_XR|location=loc|appium_port=7441|adb_port=7442|min_port=7445|max_port=7450|connection=usb|wda_file=/dev/null|wda_bundleid=com.facebook.WebDriverAgentRunner.xctrunner|address=|wda_port=|mjpeg_port=|connect_port=
+id=00008120-001A2B3C4D5E6F01|os=ios|name=iPhone_15|location=loc|appium_port=7451|adb_port=7452|min_port=7455|max_port=7460|connection=usb|wda_file=/dev/null|wda_bundleid=com.facebook.WebDriverAgentRunner.xctrunner|address=|wda_port=|mjpeg_port=|connect_port=
 EOF
 GALAXY="device-Galaxy-R28M1384YQY"
-IPHONE="device-iPhone_XR-00008020-000F0E0D0C0B002E"
-IPHONE15="device-iPhone_15-00008120-000B0C0D0E0F201E"
+IPHONE="device-iPhone_XR-00008020-000A1B2C3D4E002E"
+IPHONE15="device-iPhone_15-00008120-001A2B3C4D5E6F01"
 SECRET="agent-secret-0123456789"
 TOKEN="node-token-abcdef"
 # the shell of the one-shot containers (MDM_ONE_SHOT_RUNNER of patch/mdm.sh)
@@ -41,8 +41,8 @@ case "\$url" in
   */android/enroll*) body="content call --uri content://com.hmdm.launcher.mcloud --method setup --arg https://mcloud.example.com --extra deviceId:s:R28M1384YQY --extra secret:s:${SECRET} --extra token:s:${SECRET}" ;;
   */android/release*) body="content call --uri content://com.hmdm.launcher.mcloud --method release --extra token:s:${SECRET}" ;;
   */android/status*) body=\$'serial=R28M1384YQY\nknown=yes\ndevice_owner=yes' ;;
-  */mdm/status*) body=\$'udid=00008020-000F0E0D0C0B002E\nknown=yes\nenrolled=yes' ;;
-  */mdm/release*) body=\$'udid=00008020-000F0E0D0C0B002E\ncommand=CMD-1' ;;
+  */mdm/status*) body=\$'udid=00008020-000A1B2C3D4E002E\nknown=yes\nenrolled=yes' ;;
+  */mdm/release*) body=\$'udid=00008020-000A1B2C3D4E002E\ncommand=CMD-1' ;;
 esac
 # staged=1 of a node with the staged form: the JSON and the command (an older MDM: the command only)
 if [[ "\$url" == */android/enroll*staged=1* && ! -f "\${STUB_DIR}/old_mdm" ]]; then
@@ -141,7 +141,7 @@ setup_case() {
   : > "${WORK}/mdm_files.log"
   rm -f "${WORK}/curl_status" "${WORK}/curl_body" "${WORK}/run_statuses" "${WORK}/wifi.log" "${WORK}/old_mdm"
   # lsusb and ioreg show the serial number of an iPhone without the dash of its udid
-  printf '%s\n' R28M1384YQY 00008020000F0E0D0C0B002E 00008120000B0C0D0E0F201E > "${WORK}/usb"
+  printf '%s\n' R28M1384YQY 00008020000A1B2C3D4E002E 00008120001A2B3C4D5E6F01 > "${WORK}/usb"
 }
 
 # no_secret_in_args: none of the secrets is an argument of curl or docker
@@ -197,7 +197,7 @@ check "status does not touch the device" "" "$(calls docker)"
 check "every device has its section" "4/4" "$(mdm "$LINUX" status | grep -o '[0-9]/4$' | tail -n 1)"
 setup_case
 mdm "$LINUX" status iPhone_XR > /dev/null
-check_contains "an iOS device: the status of the webhook" "/mdm/status?udid=00008020-000F0E0D0C0B002E&format=shell" "$(calls curl)"
+check_contains "an iOS device: the status of the webhook" "/mdm/status?udid=00008020-000A1B2C3D4E002E&format=shell" "$(calls curl)"
 setup_case
 echo 403 > "${WORK}/curl_status"
 output="$(mdm "$LINUX" status Galaxy)"
@@ -219,14 +219,14 @@ check_contains "the error of the MDM shows its body" "MCloud answers 503: PROFIL
 section "status: a certificate of a public CA (MCLOUD_TLS_PUBLIC of the deploy)"
 # the CAs of the system and the name PUBLIC_IP on the address of MCLOUD_URL, no pin: a renewal with a new key works
 render_farm devices "${WORK}/farm-public.env" --extra-vars "$settings" \
-  --extra-vars '{"MCLOUD_URL": "https://10.50.0.2:8443", "PUBLIC_IP": "mcloud.example.com", "PUBLIC_IP_PORT": "443", "common_farm_tls_public": true}' ||
+  --extra-vars '{"MCLOUD_URL": "https://192.168.88.2:8443", "PUBLIC_IP": "mcloud.example.com", "PUBLIC_IP_PORT": "443", "common_farm_tls_public": true}' ||
   exit 1
 sed -i.bak "s|^MCLOUD_DEVICES=.*|MCLOUD_DEVICES=${WORK}/devices.txt|" "${WORK}/farm-public.env"
 check "the deploy decided a certificate of a public CA" "MCLOUD_TLS_PUBLIC=true" "$(grep '^MCLOUD_TLS_PUBLIC=' "${WORK}/farm-public.env")"
 setup_case
 mdm "${WORK}/farm-public.env" status Galaxy > /dev/null
 check "a public CA: the name of the certificate on the address of MCLOUD_URL, verified with the CAs of the system" \
-  "-sS|--connect-to|mcloud.example.com:443:10.50.0.2:8443|--max-time|120|-H|@-|-X|GET|-w|\n%{http_code}|https://mcloud.example.com:443/android/status?serial=R28M1384YQY&format=shell" \
+  "-sS|--connect-to|mcloud.example.com:443:192.168.88.2:8443|--max-time|120|-H|@-|-X|GET|-w|\n%{http_code}|https://mcloud.example.com:443/android/status?serial=R28M1384YQY&format=shell" \
   "$(calls curl)"
 check_not_contains "a public CA: no pin" "pinnedpubkey" "$(calls curl)"
 check_not_contains "a public CA: never without a verification" "|-k|" "$(calls curl)"
@@ -413,7 +413,7 @@ check "the listener of macOS (iOS) stays for an Android device" "" "$(calls laun
 section "iOS"
 setup_case
 mdm "$LINUX" enroll iPhone_XR > /dev/null
-check_contains "the enrollment profile of the MDM" "https://mcloud.example.com:443/mdm/enroll?udid=00008020-000F0E0D0C0B002E&name=iPhone_XR" "$(calls curl)"
+check_contains "the enrollment profile of the MDM" "https://mcloud.example.com:443/mdm/enroll?udid=00008020-000A1B2C3D4E002E&name=iPhone_XR" "$(calls curl)"
 check "the profile and the identity in the folder of the container" "enroll.mobileconfig
 supervision.p12" "$(cat "${WORK}/mdm_files.log")"
 run="$(calls docker | grep '^run|')"
@@ -433,7 +433,7 @@ check_not_contains "macOS: no pairing volume" "lockdown" "$(calls docker | grep 
 setup_case
 mdm "$LINUX" release iPhone_XR > /dev/null
 check "the release of an iOS device is a request to the MDM only" \
-  "-sS|-k|--pinnedpubkey|sha256//pin=|--max-time|120|-H|@-|-X|POST|-w|\n%{http_code}|https://mcloud.example.com:443/mdm/release?udid=00008020-000F0E0D0C0B002E&format=shell" \
+  "-sS|-k|--pinnedpubkey|sha256//pin=|--max-time|120|-H|@-|-X|POST|-w|\n%{http_code}|https://mcloud.example.com:443/mdm/release?udid=00008020-000A1B2C3D4E002E&format=shell" \
   "$(calls curl)"
 check "the iOS release does not touch the device" "" "$(calls docker | grep -E '^(run|stop)\|')"
 setup_case
@@ -467,7 +467,7 @@ setup_case
 printf '%s\n' "${IPHONE}-connector running" "${IPHONE}-stf running" "${IPHONE15}-connector running" > "${WORK}/docker_ps"
 output="$(mdm "$SUP" supervise iPhone_XR --yes)"
 check "supervise succeeds" "0" "$?"
-check_contains "the other iPhone of the bus stops meanwhile" "The other iPhones of the USB bus /dev/bus/usb/001 stop meanwhile: 00008120-000B0C0D0E0F201E" "$output"
+check_contains "the other iPhone of the bus stops meanwhile" "The other iPhones of the USB bus /dev/bus/usb/001 stop meanwhile: 00008120-001A2B3C4D5E6F01" "$output"
 check_contains "the end of supervise" "ok   Supervised and enrolled: ./zebrunner.sh mdm status iPhone_XR shows it" "$output"
 runs="$(calls docker | grep '^run|--rm|-i|')"
 check "two one-shot containers: the supervision, then the enrollment" "2" "$(grep -c . <<< "$runs")"
@@ -484,7 +484,7 @@ check_contains "--skip-all before iOS 26, OSShowcase from iOS 26" 'skip="--skip-
 check_contains "the files of the containers" "supervision.der" "$(cat "${WORK}/mdm_files.log")"
 check_contains "the Wi-Fi profile, escaped" "<string>Farm &amp; Lab</string>" "$(cat "${WORK}/wifi.log")"
 check_contains "the password of the Wi-Fi in the profile" "<key>Password</key><string>wifi-secret-&lt;1&gt;</string>" "$(cat "${WORK}/wifi.log")"
-check_contains "the enrollment profile after the supervision" "/mdm/enroll?udid=00008020-000F0E0D0C0B002E&name=iPhone_XR" "$(calls curl)"
+check_contains "the enrollment profile after the supervision" "/mdm/enroll?udid=00008020-000A1B2C3D4E002E&name=iPhone_XR" "$(calls curl)"
 check_contains "the containers of the device are removed: it restarts with another USB device" "rm|-f|${IPHONE}-connector" "$(calls docker | grep '^rm|')"
 check_contains "the containers of the neighbor start again" "start|${IPHONE15}-connector" "$(calls docker | grep '^start|')"
 check_not_contains "the neighbor keeps its containers" "rm|${IPHONE15}" "$(calls docker | grep '^rm|')"
