@@ -633,6 +633,20 @@ elif command == "local":
 elif command == "kind":
     ip = ipaddress.ip_address(args[0])
     print("loopback" if ip.is_loopback else "private" if ip.is_private else "public")
+elif command == "scope":
+    # the addresses of `public` are public
+    private = True
+    for host in args:
+        found = address(host) if host else ""
+        if not found:
+            print(host + " unresolved")
+            private = False
+        elif found in lines("public") or not ipaddress.ip_address(found).is_private:
+            print(host + " public " + found)
+            private = False
+        else:
+            print(host + " private")
+    sys.exit(0 if private else 1)
 PYTHON
 # the certificate of MCloud: ${WORK}/net/tls is "pinned" (a self-signed one of the pin) or "fail <reason>", a public CA
 # without it
@@ -717,6 +731,24 @@ check_contains "an unbound device is reported" "STF refuses the device emu1 (and
 check_contains "an absent device is reported" "STF knows the device emu1 (android), it is not connected now" "$output"
 check_contains "the endpoints of the server are checked" "mcloud-grid (SELENIUM_HUB_HOST): 192.168.88.2:4446 (192.168.88.2) accepts connections" "$output"
 check_contains "an address of this host" "STF_PROVIDER_HOST 192.168.77.2 is an address of this host" "$output"
+check_contains "without the tunnel the private network is checked" \
+  "The traffic to MCloud stays in a private network (STF_PROVIDER_HOST, SELENIUM_HUB_HOST)" "$output"
+check_contains "Appium registers over TLS" "Appium registers with the grid over the TLS of MCloud (https://" "$output"
+echo "192.168.88.2" > "${WORK}/net/public"
+output="$(doctor_run)"
+check "without the tunnel a public MCloud fails" "1" "$?"
+check_contains "without the tunnel a public MCloud is a problem" \
+  "WG_ENABLED is false and the traffic to MCloud is not in a private network (192.168.88.2 public 192.168.88.2): the hub would reach Appium" "$output"
+echo "MCLOUD_ALLOW_PLAINTEXT_NODE: true" >> "$vars"
+echo "GRID_TLS: false" >> "$vars"
+output="$(doctor_run)"
+check_contains "MCLOUD_ALLOW_PLAINTEXT_NODE makes it a warning" \
+  "MCLOUD_ALLOW_PLAINTEXT_NODE is true and the traffic to MCloud is not in a private network (192.168.88.2 public 192.168.88.2)" "$output"
+check_not_contains "MCLOUD_ALLOW_PLAINTEXT_NODE: no problem of it" "the deploy refuses it" "$output"
+check_contains "GRID_TLS false is a warning" "GRID_TLS is false: Appium registers with the grid on 192.168.88.2:4446 in plaintext" "$output"
+rm -f "${WORK}/net/public"
+cp "${WORK}/vars.joined" "$vars"
+chmod 600 "$vars"
 check_contains "not deployed agent" "zebrunner-farm is not deployed" "$output"
 check_contains "doctor starts with the banner" "[ ZEBRUNNER ] MCloud Agent doctor" "$output"
 check_contains "the checks are grouped in sections, badges without colors" "[ HOST ] ---" "$output"
@@ -799,9 +831,11 @@ sed -i.bak 's/^STF_PROVIDER_HOST:.*/STF_PROVIDER_HOST: "1.2.3.4"/' "$vars" && rm
 self_answer 1.2.3.4 > "${WORK}/mcloud/self_answer"
 output="$(doctor_run)"
 check "a broken agent fails" "1" "$?"
-check "the summary counts the problem" "  $(grep -c '^   ok ' <<< "$output") ok, $(grep -c '^   warn ' <<< "$output") warn, 1 fail" \
+# the NAT and the plain traffic of a public address of the host without the tunnel
+check "the summary counts the problems" "  $(grep -c '^   ok ' <<< "$output") ok, $(grep -c '^   warn ' <<< "$output") warn, 2 fail" \
   "$(grep -E '^  [0-9]+ ok, [0-9]+ warn, [0-9]+ fail$' <<< "$output")"
-check_contains "the advice of a problem" "1 problems and" "$output"
+check_contains "the advice of the problems" "2 problems and" "$output"
+check_contains "a public address of the host without the tunnel is a problem" "(1.2.3.4 public 1.2.3.4)" "$output"
 check_contains "the public address of a NAT in the network of the server is a problem" \
   "STF_PROVIDER_HOST 1.2.3.4 (1.2.3.4) is a public address of a NAT" "$output"
 check_contains "a new invite with the address of this host in that network is the fix" \
