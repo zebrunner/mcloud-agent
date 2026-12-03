@@ -579,6 +579,8 @@ doctor_network() {
 
   doctor_tls
   doctor_provider_host
+  doctor_plaintext
+  doctor_grid_registration
   doctor_remote_connect
 
   doctor_same_machine
@@ -611,6 +613,42 @@ doctor_provider_host() {
       "a new invite of this host with the address ${route_source} (./zebrunner.sh node-invite <label> ${route_source} of mcloud), then ./zebrunner.sh join (README.md#device-hosts-in-a-private-network)"
   else
     doctor_info "STF_PROVIDER_HOST ${provider_host} (${provider_address}) is not an address of this host: it must lead to this host from the MCloud server (a NAT, a port forwarding)"
+  fi
+}
+
+# doctor_plaintext: without the WireGuard tunnel the hub reaches Appium and stf-proxy the screens of the devices over plain
+# HTTP at STF_PROVIDER_HOST: it and MCloud (SELENIUM_HUB_HOST) are private addresses (a LAN), as the deploy checks
+# (README.md#wireguard-tunnel); MCLOUD_ALLOW_PLAINTEXT_NODE makes it a warning
+doctor_plaintext() {
+  local scope
+  local outside
+  [[ "$(setting WG_ENABLED)" == "true" ]] && return 0
+  if scope="$(probe scope "$(setting STF_PROVIDER_HOST)" "$(setting SELENIUM_HUB_HOST)")"; then
+    doctor_ok "The traffic to MCloud stays in a private network (STF_PROVIDER_HOST, SELENIUM_HUB_HOST)"
+    return 0
+  fi
+  outside="$(grep -v ' private$' <<< "$scope" | paste -s -d ',' - | sed 's/,/, /g')"
+  if [[ "$(setting MCLOUD_ALLOW_PLAINTEXT_NODE)" == "true" ]]; then
+    doctor_warn "MCLOUD_ALLOW_PLAINTEXT_NODE is true and the traffic to MCloud is not in a private network (${outside}): the hub reaches Appium and stf-proxy the screens of the devices unencrypted" \
+      "turn the WireGuard tunnel of mcloud on (NODES_WIREGUARD=true) and join this host again (README.md#wireguard-tunnel)"
+  else
+    doctor_fail "WG_ENABLED is false and the traffic to MCloud is not in a private network (${outside}): the hub would reach Appium and stf-proxy the screens of the devices unencrypted, the deploy refuses it" \
+      "turn the WireGuard tunnel of mcloud on (NODES_WIREGUARD=true) and join this host again, or keep MCloud and this host in one private network (README.md#wireguard-tunnel)"
+  fi
+}
+
+# doctor_grid_registration: how Appium registers with the grid (README.md#grid-registration): over the TLS of MCloud
+# without the tunnel, the node token stays encrypted; in plaintext with GRID_TLS=false (deprecated)
+doctor_grid_registration() {
+  [[ "$(setting WG_ENABLED)" == "true" ]] && return 0
+  if [[ "$(setting GRID_TLS)" == "false" ]]; then
+    doctor_warn "GRID_TLS is false: Appium registers with the grid on $(setting SELENIUM_HUB_HOST):$(setting SELENIUM_HUB_PORT) in plaintext, the node token of this host crosses the network unencrypted (deprecated)" \
+      "update MCloud on the server, remove GRID_TLS from ${DOCTOR_VARS}, then ./zebrunner.sh ansible and zebrunner-farm restart (README.md#grid-registration)"
+  elif [[ "$(setting PUBLIC_IP_PROTOCOL)" == "https" ]]; then
+    doctor_ok "Appium registers with the grid over the TLS of MCloud (https://$(setting PUBLIC_IP):$(setting PUBLIC_IP_PORT))"
+  else
+    doctor_warn "PUBLIC_IP_PROTOCOL is not https: Appium registers with the grid in plaintext, the node token of this host crosses the network unencrypted" \
+      "MCloud with https (README.md#https of mcloud), then ./zebrunner.sh join again"
   fi
 }
 
