@@ -780,6 +780,8 @@ doctor_devices() {
   local running
   local line
   local states
+  # the failed attempts of Appium to register with the grid and its registrations
+  local registration='register with the grid|registered with the (grid|Selenium Grid)'
   states="$(docker ps -a --filter name=device- --format '{{.Names}} {{.State}}' 2> /dev/null)"
   while IFS='|' read -r udid name connection; do
     [[ -n "$udid" ]] || continue
@@ -794,8 +796,9 @@ doctor_devices() {
       continue
     fi
     doctor_ok "${name}: ${running} containers run"
-    line="$(docker logs --since 30m --tail 300 "${prefix}-appium" 2>&1 | grep 'register with the grid' | tail -n 1)"
-    if [[ -n "$line" ]]; then
+    # the first attempt of a start races the binding of the device in STF: a registration after the failure clears it
+    line="$(docker logs --since 30m --tail 300 "${prefix}-appium" 2>&1 | grep -E "$registration" | tail -n 1)"
+    if [[ "$line" == *"register with the grid"* ]]; then
       doctor_warn "${name}: the hub refuses the Appium node: ${line#*\[Appium\] }" \
         "the log of mcloud-grid tells why (e.g. 'is not reachable from the hub': STF_PROVIDER_HOST and appium_port must be reachable from the MCloud server)"
     fi
