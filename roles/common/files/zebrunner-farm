@@ -624,6 +624,21 @@ create_containers() {
     "${cleanup_args[@]+"${cleanup_args[@]}"}" \
     "${DEVICE_IMAGE}:${DEVICE_VERSION}" || return 1
 
+  # the registration of Appium with the grid (README.md#grid-registration): without the tunnel over the TLS of MCloud,
+  # the endpoint and the trust of the containers of STF (PUBLIC_IP, appium_tls_args), so the node token stays encrypted;
+  # in the tunnel and with GRID_TLS=false (deprecated) on SELENIUM_HUB_HOST in plaintext
+  local grid_args=(-e SELENIUM_HOST="${SELENIUM_HUB_HOST}" -e SELENIUM_PORT="${SELENIUM_HUB_PORT}")
+  if [[ "${WG_ENABLED:-false}" != "true" && "${GRID_TLS:-true}" == "true" && "$PUBLIC_IP_PROTOCOL" == "https" ]]; then
+    grid_args=(-e SELENIUM_PROTOCOL=https -e SELENIUM_HOST="${PUBLIC_IP}" -e SELENIUM_PORT="${PUBLIC_IP_PORT}")
+  fi
+  # Appium answers the hub only (README.md#grid-registration): without the tunnel its port is published on
+  # STF_PROVIDER_HOST, the address the hub connects to, when it is an address of this host (Linux), on every address of
+  # the host otherwise (a NAT, Docker Desktop)
+  local appium_publish="$publish"
+  if [[ -z "$appium_publish" ]] && provider_host_local; then
+    appium_publish="${STF_PROVIDER_HOST}:"
+  fi
+
   # APPIUM_RELAXED_SECURITY: the insecure features of Appium for every session, README.md#appium-security; STF_API_URL:
   # appium of both platforms moves the device to Unhealthy in STF on the errors of the device, with the node token of
   # the host (NODE_REGISTRATION_TOKEN, no access token of an admin of STF) and the TLS trust of STF (appium_tls_args);
@@ -650,8 +665,7 @@ create_containers() {
     -e APPIUM_APP_FETCH_RETRIES="${APPIUM_APP_FETCH_RETRIES}" \
     -e APPIUM_MAX_LOCK_FILE_LIFETIME="${APPIUM_MAX_LOCK_FILE_LIFETIME}" \
     -e APPIUM_APP_WAITING_TIMEOUT="${APPIUM_APP_WAITING_TIMEOUT}" \
-    -e SELENIUM_HOST="${SELENIUM_HUB_HOST}" \
-    -e SELENIUM_PORT="${SELENIUM_HUB_PORT}" \
+    "${grid_args[@]}" \
     -e NODE_REGISTRATION_TOKEN \
     -e DEFAULT_CAPABILITIES=true \
     -e DEVICE_NAME="$dev_device_name" \
@@ -659,7 +673,7 @@ create_containers() {
     -e DEVICE_LOCATION="$dev_location" \
     -e ADB_PORT="$appium_adb_port" \
     -e APPIUM_PORT="$dev_appium_port" \
-    -p "${publish}${dev_appium_port}":"$dev_appium_port" \
+    -p "${appium_publish}${dev_appium_port}":"$dev_appium_port" \
     -e RELAXED_SECURITY="${APPIUM_RELAXED_SECURITY}" \
     -e ADB_SHELL="${APPIUM_ADB_SHELL:-true}" \
     -e CHROMEDRIVER_AUTODOWNLOAD="${APPIUM_CHROMEDRIVER_AUTODOWNLOAD:-true}" \
@@ -2557,18 +2571,28 @@ doctor_command() {
 
 #### WireGuard tunnel
 
+# host_addresses: the IPv4 addresses of this host, one per line
+host_addresses() {
+  if [[ "$FARM_OS" == "macos" ]]; then
+    ifconfig 2> /dev/null | awk '$1 == "inet" { print $2 }'
+  else
+    ip -4 -o address show 2> /dev/null | awk '{ sub(/\/.*/, "", $4); print $4 }'
+  fi
+}
+
 # tunnel_ready: 0 when the ports of the devices can be published: without the WireGuard tunnel to MCloud
 # (README.md#wireguard-tunnel), or when WG_ADDRESS is an address of this host (the interface mcloud-node is up); the
 # autostart of macOS waits for it
 tunnel_ready() {
-  local addresses
   [[ "${WG_ENABLED:-false}" == "true" && -n "${WG_ADDRESS:-}" ]] || return 0
-  if [[ "$FARM_OS" == "macos" ]]; then
-    addresses="$(ifconfig 2> /dev/null | awk '$1 == "inet" { print $2 }')"
-  else
-    addresses="$(ip -4 -o address show 2> /dev/null | awk '{ sub(/\/.*/, "", $4); print $4 }')"
-  fi
-  grep -qxF "$WG_ADDRESS" <<< "$addresses"
+  host_addresses | grep -qxF "$WG_ADDRESS"
+}
+
+# provider_host_local: 0 on Linux when STF_PROVIDER_HOST is an IPv4 address of this host: the Appium of the devices is
+# published on it only (README.md#grid-registration); Docker Desktop of macOS publishes on its own VM
+provider_host_local() {
+  [[ "$FARM_OS" == "linux" && "${STF_PROVIDER_HOST:-}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || return 1
+  host_addresses | grep -qxF "$STF_PROVIDER_HOST"
 }
 
 # tunnel_up: once the WireGuard tunnel to MCloud is up, `start` of the devices whose containers docker could not start

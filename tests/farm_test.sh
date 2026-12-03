@@ -1030,6 +1030,36 @@ for role in devices mac-devices; do
     "$(run_args device-WiFi-192.168.1.50-stf)$(run_args device-Emu-emu1-stf)$(run_args device-WiFi-192.168.1.50-appium)"
   check_not_contains "${role}: the tunnel off: no adb relay for the remote debug" "STF_CONNECT_PROXY_FROM" \
     "$(run_args device-Emu-emu1-stf)"
+  # the registration of Appium over the TLS of MCloud and its port on STF_PROVIDER_HOST (README.md#grid-registration)
+  enrolled='{"STF_PROVIDER_HOST": "192.168.1.10", "PUBLIC_IP": "mcloud.example.com", "PUBLIC_IP_PORT": "443",
+    "PUBLIC_IP_PROTOCOL": "https", "SELENIUM_HUB_HOST": "192.168.1.2", "SELENIUM_HUB_PORT": "4446"}'
+  render_farm "$role" "${WORK}/farm-${role}.env" --extra-vars "$enrolled" || exit 1
+  sed -i.bak "s|^MCLOUD_DEVICES=.*|MCLOUD_DEVICES=${WORK}/devices.txt|" "${WORK}/farm-${role}.env"
+  setup_case
+  farm "$role" start WiFi -q > /dev/null
+  check_contains "${role}: the tunnel off: Appium registers over the TLS of MCloud" \
+    "|-e|SELENIUM_PROTOCOL=https|-e|SELENIUM_HOST=mcloud.example.com|-e|SELENIUM_PORT=443|" "$(run_args device-WiFi-192.168.1.50-appium)"
+  check_contains "${role}: the tunnel off: the screen ports on every address" "|-p|7435-7440:7435-7440|" \
+    "$(run_args device-WiFi-192.168.1.50-stf)"
+  if [[ "$role" == devices ]]; then
+    check_contains "${role}: the tunnel off: the appium port on STF_PROVIDER_HOST, an address of this host" "|-p|192.168.1.10:7431:7431|" \
+      "$(run_args device-WiFi-192.168.1.50-appium)"
+  else
+    check_contains "${role}: the tunnel off: Docker Desktop publishes the appium port on every address" "|-p|7431:7431|" \
+      "$(run_args device-WiFi-192.168.1.50-appium)"
+  fi
+  setup_case
+  echo 192.168.1.11 > "${WORK}/addresses"
+  farm "$role" start WiFi -q > /dev/null
+  check_contains "${role}: the tunnel off: STF_PROVIDER_HOST of a NAT, the appium port on every address" "|-p|7431:7431|" \
+    "$(run_args device-WiFi-192.168.1.50-appium)"
+  render_farm "$role" "${WORK}/farm-${role}.env" --extra-vars "$enrolled" --extra-vars '{"GRID_TLS": false}' || exit 1
+  sed -i.bak "s|^MCLOUD_DEVICES=.*|MCLOUD_DEVICES=${WORK}/devices.txt|" "${WORK}/farm-${role}.env"
+  setup_case
+  farm "$role" start WiFi -q > /dev/null
+  check_contains "${role}: GRID_TLS false: Appium registers on SELENIUM_HUB_HOST" "|-e|SELENIUM_HOST=192.168.1.2|-e|SELENIUM_PORT=4446|" \
+    "$(run_args device-WiFi-192.168.1.50-appium)"
+  check_not_contains "${role}: GRID_TLS false: not over TLS" "SELENIUM_PROTOCOL" "$(run_args device-WiFi-192.168.1.50-appium)"
   render_farm "$role" "${WORK}/farm-${role}.env" \
     --extra-vars '{"WG_ENABLED": true, "WG_ADDRESS": "10.234.0.2", "WG_SERVER_ADDRESS": "10.234.0.1"}' || exit 1
   sed -i.bak "s|^MCLOUD_DEVICES=.*|MCLOUD_DEVICES=${WORK}/devices.txt|" "${WORK}/farm-${role}.env"
@@ -1040,6 +1070,8 @@ for role in devices mac-devices; do
   check_contains "${role}: the tunnel: the screen ports on the address of the tunnel only" "|-p|10.234.0.2:7435-7440:7435-7440|" \
     "$(run_args device-WiFi-192.168.1.50-stf)"
   check_contains "${role}: the tunnel: the appium port on the address of the tunnel only" "|-p|10.234.0.2:7431:7431|" \
+    "$(run_args device-WiFi-192.168.1.50-appium)"
+  check_not_contains "${role}: the tunnel: Appium registers through the tunnel" "SELENIUM_PROTOCOL" \
     "$(run_args device-WiFi-192.168.1.50-appium)"
   check_contains "${role}: the tunnel: the remote debug port on the address of the tunnel only" "|-p|10.234.0.2:7999:7999|" \
     "$(run_args device-Emu-emu1-stf)"

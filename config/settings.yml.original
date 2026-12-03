@@ -37,6 +37,13 @@ STF_ZMQ_CURVE_SECRET_KEY:
 # this host (WG_PRIVATE_KEY, a secret), its address in the tunnel (WG_ADDRESS, the address of the invite), MCloud in the
 # tunnel (WG_SERVER_ADDRESS, WG_SERVER_PUBLIC_KEY, WG_ENDPOINT) and WG_NETWORK when MCloud has the tunnel on
 # WG_ENABLED: false
+# [OPTIONAL] without the tunnel the deploy and doctor fail unless STF_PROVIDER_HOST and SELENIUM_HUB_HOST are private
+# addresses (a LAN): the hub reaches Appium and MCloud the screens over plain HTTP. true deploys such a host anyway, with
+# a warning, only for a network you trust (README.md#wireguard-tunnel)
+# MCLOUD_ALLOW_PLAINTEXT_NODE: false
+# [OPTIONAL] Appium registers with the grid over the TLS of MCloud (PUBLIC_IP) without the tunnel; false: in plaintext,
+# deprecated, only for the server of an earlier MCloud (README.md#grid-registration)
+# GRID_TLS: true
 
 # [OPTIONAL] The host STF shows to the users in `adb connect <host>:<port>` (the remote debug), STF_PROVIDER_HOST by
 # default. For a host in a private network: the public name of MCloud with the adb relay of mcloud (ADB_RELAY=true), it
