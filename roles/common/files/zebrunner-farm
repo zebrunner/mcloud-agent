@@ -2571,8 +2571,8 @@ doctor_command() {
 
 #### WireGuard tunnel
 
-# host_addresses: the IPv4 addresses of this host, one per line
-host_addresses() {
+# local_addresses: the IPv4 addresses of this host, one per line
+local_addresses() {
   if [[ "$FARM_OS" == "macos" ]]; then
     ifconfig 2> /dev/null | awk '$1 == "inet" { print $2 }'
   else
@@ -2585,14 +2585,14 @@ host_addresses() {
 # autostart of macOS waits for it
 tunnel_ready() {
   [[ "${WG_ENABLED:-false}" == "true" && -n "${WG_ADDRESS:-}" ]] || return 0
-  host_addresses | grep -qxF "$WG_ADDRESS"
+  local_addresses | grep -qxF "$WG_ADDRESS"
 }
 
 # provider_host_local: 0 on Linux when STF_PROVIDER_HOST is an IPv4 address of this host: the Appium of the devices is
 # published on it only (README.md#grid-registration); Docker Desktop of macOS publishes on its own VM
 provider_host_local() {
   [[ "$FARM_OS" == "linux" && "${STF_PROVIDER_HOST:-}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || return 1
-  host_addresses | grep -qxF "$STF_PROVIDER_HOST"
+  local_addresses | grep -qxF "$STF_PROVIDER_HOST"
 }
 
 # tunnel_up: once the WireGuard tunnel to MCloud is up, `start` of the devices whose containers docker could not start
