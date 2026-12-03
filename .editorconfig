@@ -26,8 +26,8 @@ shell_variant = bash
 space_redirects = true
 # <<< mcloud-conventions
 
-# the shell script templates of the roles
-[{zebrunner-farm,zebrunner-device-listener}]
+# the shell scripts and script templates of the roles
+[{zebrunner-farm,zebrunner-device-listener,zebrunner-sim-firewall,zebrunner-simulator-ssh}]
 indent_style = space
 indent_size = 2
 shell_variant = bash
