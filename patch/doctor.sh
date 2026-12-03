@@ -18,6 +18,8 @@ DOCTOR_FARM_ENV="${DOCTOR_FARM_ENV:-/usr/local/etc/zebrunner-farm.env}"
 DOCTOR_DEVICES="${DOCTOR_DEVICES:-/usr/local/bin/mcloud-devices.txt}"
 # the folder of wg-quick of macOS: <interface>.name has the utun of the interface
 DOCTOR_WG_RUN_DIR="${DOCTOR_WG_RUN_DIR:-/var/run/wireguard}"
+# the firewall of the iOS simulators of macOS, deployed by the mac-devices role
+DOCTOR_SIM_FIREWALL="${DOCTOR_SIM_FIREWALL:-/usr/local/bin/zebrunner-sim-firewall}"
 
 # doctor_ok <message>: a passed check
 doctor_ok() {
@@ -848,7 +850,7 @@ doctor_simulators() {
   user="$(setting SIMULATOR_USER)"
   user="${user:-$(whoami)}"
   if [[ "$user" == "$(whoami)" ]]; then
-    doctor_warn "the simulators run as the user of the deploy ${user}: their apps under test read the secrets of this host" \
+    doctor_warn "the simulators run as the user of the deploy ${user}: their apps under test read the secrets of this host and reach its adb server and usbmuxd" \
       "remove SIMULATOR_USER from ${DOCTOR_VARS} (mcloud-sim by default), ./zebrunner.sh ansible, then create the simulators as that user (README.md#ios-simulators)"
   elif ! id -u "$user" > /dev/null 2>&1; then
     doctor_fail "the user ${user} of the simulators does not exist" "./zebrunner.sh ansible creates it (README.md#ios-simulators)"
@@ -874,6 +876,49 @@ print(" ".join(u for u in sys.argv[1:] if u not in known))' $udids <<< "$out" 2>
       "create them as ${user} and put their udids into ${DOCTOR_DEVICE_LIST}, then ./zebrunner.sh ansible (README.md#ios-simulators)"
   else
     doctor_ok "xcrun simctl of ${user} knows the simulators of the devices"
+  fi
+  [[ "$user" == "$(whoami)" ]] || doctor_sim_firewall "$user"
+}
+
+# doctor_sim_firewall <user>: the firewall of the simulators (zebrunner-sim-firewall, README.md#ios-simulators): the user
+# of the simulators reaches neither the relay of usbmuxd and the adb server of this host that the user of the deploy
+# reaches, nor the socket of usbmuxd; tried over the ssh key of the simulators, as an app under test would connect
+doctor_sim_firewall() {
+  local user="$1"
+  local fix="sudo launchctl kickstart -k system/com.zebrunner.sim-firewall (its log: /var/log/zebrunner-sim-firewall.log); ./zebrunner.sh ansible sets it up (README.md#ios-simulators)"
+  if [[ ! -f "$DOCTOR_SIM_FIREWALL" ]]; then
+    doctor_warn "the firewall of the simulators is not deployed: their apps under test reach the adb server, usbmuxd and the ports of the devices of this host" \
+      "./zebrunner.sh ansible (README.md#ios-simulators)"
+    return 0
+  fi
+  local usbmuxd adb port ports=""
+  usbmuxd="$(setting USBMUXD_SOCKET_ADDRESS | sed 's/^.*://')"
+  adb="$(setting ADB_SERVER_SOCKET_ADDRESS | sed 's/^.*://')"
+  for port in "$usbmuxd" "$adb"; do
+    if [[ "$port" =~ ^[0-9]+$ ]] && probe tcp 127.0.0.1 "$port" 1 > /dev/null 2>&1; then
+      ports="${ports} ${port}"
+    fi
+  done
+  local out
+  # the ports are numbers; the script runs in the shell of the forced command of the key, done tells it ran
+  out="$(simulator_ssh "$user" "for p in${ports}; do nc -z -G 3 127.0.0.1 \$p > /dev/null 2>&1 && echo \$p; done;
+    [[ -w /var/run/usbmuxd ]] && echo usbmuxd; echo done" 2> /dev/null)"
+  if [[ "$(tail -n 1 <<< "$out")" != "done" ]]; then
+    doctor_info "the firewall of the simulators is not checked: the ssh key of the simulators runs no command"
+    return 0
+  fi
+  local reached="" line
+  while IFS= read -r line; do
+    case "$line" in
+    usbmuxd) reached="${reached}, the socket of usbmuxd" ;;
+    "$usbmuxd") reached="${reached}, the relay of usbmuxd (port ${line})" ;;
+    "$adb") reached="${reached}, the adb server (port ${line})" ;;
+    esac
+  done <<< "$out"
+  if [[ -n "$reached" ]]; then
+    doctor_warn "the firewall of the simulators is off: ${user} reaches ${reached#, } of this host" "$fix"
+  else
+    doctor_ok "the firewall of the simulators is on: ${user} reaches neither the adb server nor usbmuxd of this host"
   fi
 }
 

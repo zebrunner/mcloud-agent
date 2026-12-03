@@ -458,6 +458,58 @@
       changed_when: false
       when: mac_devices_sim_dedicated | bool and not ansible_check_mode
 
+    # The firewall of the simulators (zebrunner-sim-firewall): the apps under test share the network and the local
+    # sockets of the host, pf refuses the connections of the user to the ports of the farm on the addresses of this host
+    # (the adb server, the relay of usbmuxd, the ports of the devices and of WebDriverAgent of the other simulators) and
+    # to the WireGuard network of MCloud, an ACL denies it the socket of usbmuxd; the launch daemon
+    # com.zebrunner.sim-firewall turns it on at the boot
+    - name: Find the uid of the user of the simulators
+      ansible.builtin.command:
+        argv: [id, -u, "{{ mac_devices_sim_user }}"]
+      register: mac_devices_sim_uid
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: mac_devices_sim_dedicated | bool
+
+    - name: Copy the firewall of the simulators
+      ansible.builtin.copy:
+        src: zebrunner-sim-firewall
+        dest: /usr/local/bin/zebrunner-sim-firewall
+        mode: "0755"
+        owner: root
+        group: wheel
+      when: mac_devices_sim_dedicated | bool
+
+    # the uid is unknown in check mode before the user is created
+    - name: Copy the rules of the firewall of the simulators
+      ansible.builtin.template:
+        src: zebrunner-simulators.pf
+        dest: /etc/pf.anchors/zebrunner.simulators
+        mode: "0644"
+        owner: root
+        group: wheel
+        validate: /sbin/pfctl -nf %s
+      vars:
+        mac_devices_fw_uid: "{{ mac_devices_sim_uid.stdout | default('') | trim }}"
+      when: mac_devices_sim_dedicated | bool and mac_devices_sim_uid.rc | default(1) == 0
+
+    - name: Copy the launch daemon of the firewall of the simulators
+      ansible.builtin.template:
+        src: ZebrunnerSimFirewall.plist
+        dest: /Library/LaunchDaemons/com.zebrunner.sim-firewall.plist
+        mode: "0644"
+        owner: root
+        group: wheel
+      when: mac_devices_sim_dedicated | bool
+
+    # the launch daemon runs it at the boot (KeepAlive tries again after a failure), the deploy now
+    - name: Turn on the firewall of the simulators
+      ansible.builtin.command:
+        argv: [/usr/local/bin/zebrunner-sim-firewall, up, "{{ mac_devices_sim_user }}"]
+      changed_when: false
+      when: mac_devices_sim_dedicated | bool and not ansible_check_mode
+
     # the key of the earlier versions gave a shell of the user of the deploy
     - name: Remove the ssh key of the simulators from the user of the deploy
       ansible.builtin.lineinfile:
@@ -483,7 +535,8 @@
       ansible.builtin.assert:
         that: mac_devices_sim_dedicated | bool
         fail_msg: >-
-          SIMULATOR_USER is the user of the deploy: the apps under test of the simulators read the secrets of the host.
+          SIMULATOR_USER is the user of the deploy: the apps under test of the simulators read the secrets of the host
+          and reach the adb server, usbmuxd and the ports of the devices of the host (no firewall of the simulators).
           Remove SIMULATOR_USER from config/settings.yml (mcloud-sim by default) and recreate the simulators as that
           user (README.md#ios-simulators).
         success_msg: "The simulators run as {{ mac_devices_sim_user }}."
@@ -550,3 +603,22 @@
         success_msg: "The simulators of the devices are simulators of {{ mac_devices_sim_user }}."
       when: mac_devices_simulators is not skipped
       ignore_errors: true
+
+# the firewall of the simulators of an earlier deploy (zebrunner-sim-firewall) removed without simulators or with the
+# simulators as the user of the deploy (no user to refuse); pf stays on while other programs hold their references
+- name: Remove the firewall of the simulators
+  when: >-
+    'ios-sim' not in mac_devices_connections
+    or (SIMULATOR_USER | default('', true) | string | trim) == lookup('env', 'USER')
+  tags: [devices, simulators]
+  block:
+    - name: Check the firewall of the simulators
+      ansible.builtin.stat:
+        path: /usr/local/bin/zebrunner-sim-firewall
+      register: mac_devices_sim_firewall
+
+    - name: Remove the rules, the ACL, the launch daemon and the files of the firewall of the simulators
+      ansible.builtin.command:
+        argv: [/usr/local/bin/zebrunner-sim-firewall, uninstall]
+      changed_when: true
+      when: mac_devices_sim_firewall.stat.exists and not ansible_check_mode

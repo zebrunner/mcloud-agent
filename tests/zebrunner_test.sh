@@ -48,7 +48,8 @@ zbr() {
   shift
   printf '%b' "$input" | env -i HOME="${WORK}/home" PATH="${WORK}/bin:/usr/bin:/bin:/usr/sbin:/sbin" TERM=dumb \
     STUB_DIR="$WORK" ${FAKE_VOLUMES+FAKE_VOLUMES="$FAKE_VOLUMES"} FAKE_UNAME="${OS:-Linux}" ANSIBLE_EXIT="${ANSIBLE_EXIT:-0}" ZEBRUNNER_PYTHON="$YAML_PYTHON" \
-    ${AGENT_DIR:+ZEBRUNNER_MCLOUD_AGENT_DIR=$AGENT_DIR} /bin/bash "${AGENT}/zebrunner.sh" "$@" 2>&1 | unwrap
+    ${AGENT_DIR:+ZEBRUNNER_MCLOUD_AGENT_DIR=$AGENT_DIR} ZEBRUNNER_SIM_FIREWALL="${WORK}/sim-firewall" \
+    /bin/bash "${AGENT}/zebrunner.sh" "$@" 2>&1 | unwrap
   return "${PIPESTATUS[1]}"
 }
 
@@ -849,8 +850,15 @@ rm -f "${WORK}/devices.txt"
 # ${WORK}/simulators.json, id knows the users of ${WORK}/users
 # the stub bodies are expanded when the stubs run
 # shellcheck disable=SC2016
+# the check of the firewall of the simulators (nc -z) prints ${WORK}/sim_reach, what the user of the simulators reaches
 stub ssh '(IFS="|"; echo "ssh|$*") >> "${STUB_DIR}/calls.log"
 [[ -f "${STUB_DIR}/simulators.json" ]] || { echo "Permission denied (publickey)." >&2; exit 255; }
+if [[ "$*" == *"nc -z"* ]]; then
+  [[ -f "${STUB_DIR}/sim_noexec" ]] && exit 255
+  cat "${STUB_DIR}/sim_reach" 2> /dev/null
+  echo done
+  exit 0
+fi
 cat "${STUB_DIR}/simulators.json"'
 # shellcheck disable=SC2016
 stub id '[[ "$1" == "-u" && -n "$2" ]] && { grep -qx "$2" "${STUB_DIR}/users" 2> /dev/null && echo 502 && exit 0; exit 1; }
@@ -859,7 +867,7 @@ exec /usr/bin/id "$@"'
 doctor_run_macos() {
   printf '' | env -i HOME="${WORK}/home" PATH="${WORK}/bin:/usr/bin:/bin:/usr/sbin:/sbin" TERM=dumb STUB_DIR="$WORK" \
     FAKE_UNAME=Darwin DOCTOR_FARM="${WORK}/farm" DOCTOR_FARM_ENV="${WORK}/farm.env" DOCTOR_DEVICES="${WORK}/devices.txt" \
-    ZEBRUNNER_PYTHON="$YAML_PYTHON" /bin/bash "${AGENT}/zebrunner.sh" doctor 2>&1 | unwrap
+    DOCTOR_SIM_FIREWALL="${WORK}/sim-firewall" ZEBRUNNER_PYTHON="$YAML_PYTHON" /bin/bash "${AGENT}/zebrunner.sh" doctor 2>&1 | unwrap
 }
 sim_udid="B1B07E76-0000-0000-0000-000000000001"
 printf '%s\n' "id=${sim_udid}|os=ios|name=Sim|location=loc|appium_port=7481|adb_port=7482|min_port=7485|max_port=7490|connection=ios-sim|wda_file=|wda_bundleid=|address=|wda_port=8110|mjpeg_port=|connect_port=" > "${WORK}/devices.txt"
@@ -879,6 +887,29 @@ check_contains "a simulator of another user is a problem" "the simulators ${sim_
 echo "{\"devices\": {\"com.apple.CoreSimulator.SimRuntime.iOS-18-2\": [{\"udid\": \"${sim_udid}\"}]}}" > "${WORK}/simulators.json"
 check_contains "the simulators of the user of the simulators" "xcrun simctl of mcloud-sim knows the simulators of the devices" \
   "$(doctor_run_macos)"
+# the firewall of the simulators (README.md#ios-simulators)
+check_contains "the firewall of the simulators not deployed is a warning" \
+  "the firewall of the simulators is not deployed: their apps under test reach the adb server, usbmuxd and the ports of the devices of this host" \
+  "$(doctor_run_macos)"
+touch "${WORK}/sim-firewall"
+reset_calls
+check_contains "the user of the simulators reaches neither adb nor usbmuxd" \
+  "ok   the firewall of the simulators is on: mcloud-sim reaches neither the adb server nor usbmuxd of this host" "$(doctor_run_macos)"
+check_contains "doctor tries the relay of usbmuxd and the adb server as the user of the simulators" \
+  "for p in 2222 5037; do nc -z -G 3 127.0.0.1" "$(cat "${WORK}/calls.log")"
+printf '5037\nusbmuxd\n' > "${WORK}/sim_reach"
+check_contains "the user of the simulators reaching adb and usbmuxd is a warning" \
+  "warn the firewall of the simulators is off: mcloud-sim reaches the adb server (port 5037), the socket of usbmuxd of this host" \
+  "$(doctor_run_macos)"
+echo "127.0.0.1:5037" >> "${WORK}/net/closed"
+reset_calls
+doctor_run_macos > /dev/null
+check_contains "a port the user of the deploy does not reach is not tried" "for p in 2222; do nc -z" "$(cat "${WORK}/calls.log")"
+sed -i.bak '/^127.0.0.1:5037$/d' "${WORK}/net/closed" && rm -f "${WORK}/net/closed.bak"
+touch "${WORK}/sim_noexec"
+check_contains "a key that runs no command is reported" "the firewall of the simulators is not checked: the ssh key of the simulators runs no command" \
+  "$(doctor_run_macos)"
+rm -f "${WORK}/sim_noexec" "${WORK}/sim_reach"
 echo "SIMULATOR_USER: $(whoami)" >> "$vars"
 check_contains "the simulators as the user of the deploy are a warning" \
   "the simulators run as the user of the deploy $(whoami): their apps under test read the secrets of this host" "$(doctor_run_macos)"
@@ -890,7 +921,7 @@ check_contains "macOS: Docker Desktop hides the address of the users from the al
 echo "STF_CONNECT_ALLOW: 192.168.65.1" >> "$vars"
 check_not_contains "macOS: with STF_CONNECT_ALLOW" "Docker Desktop shows its own address" "$(doctor_run_macos)"
 sed -i.bak '/^STF_CONNECT_ALLOW:/d' "$vars" && rm -f "${vars}.bak"
-rm -f "${WORK}/devices.txt" "${WORK}/simulators.json" "${WORK}/users" "${WORK}/bin/ssh" "${WORK}/bin/id"
+rm -f "${WORK}/devices.txt" "${WORK}/simulators.json" "${WORK}/users" "${WORK}/bin/ssh" "${WORK}/bin/id" "${WORK}/sim-firewall"
 
 # the WireGuard tunnel to MCloud (README.md#wireguard-tunnel): wg shows the time of the last handshake of
 # ${WORK}/wg_handshake, fails without it (no root)
@@ -1534,14 +1565,24 @@ rm|-vf|/usr/local/lib/zebrunner-farm/utility.sh|/usr/local/lib/zebrunner-farm/ui
 rm|-vf|/usr/local/etc/zebrunner-farm.env
 rm|-vf|/usr/local/bin/mcloud-devices.txt" "$(calls sudo | grep '^rm|')"
 check "macOS: no udev and systemd" "" "$(calls sudo | grep -E '^(udevadm|systemctl)\|')"
+check "macOS: no firewall of the simulators to remove" "" "$(calls sudo | grep 'sim-firewall')"
 check "macOS: the autostart is removed" "no" "$([[ -f "${WORK}/home/Library/LaunchAgents/ZebrunnerFarmStart.plist" ]] && echo yes || echo no)"
 check "macOS: settings are removed" "no no" \
   "$([[ -f "${AGENT}/config/settings.yml" ]] && echo yes || echo no) $([[ -f "${AGENT}/config/devices.yml" ]] && echo yes || echo no)"
 touch "${AGENT}/config/settings.yml" "${AGENT}/config/devices.yml"
 
+# the firewall of the iOS simulators removes itself (README.md#ios-simulators)
+touch "${WORK}/sim-firewall"
+reset_calls
+output="$(OS=Darwin zbr "y\n" shutdown)"
+check "macOS: the firewall of the simulators is removed" "${WORK}/sim-firewall|uninstall" "$(calls sudo | grep 'sim-firewall')"
+check_contains "macOS: with a message" "Removing the firewall of the iOS simulators" "$output"
+touch "${AGENT}/config/settings.yml" "${AGENT}/config/devices.yml"
+
 reset_calls
 OS=Linux zbr "y\n" shutdown > /dev/null
 check "Linux: no launch agents" "" "$(calls launchctl)"
+check "Linux: no firewall of the simulators" "" "$(calls sudo | grep 'sim-firewall')"
 check "Linux: the pair records of the iOS devices are removed" "volume|rm|device-iPhone-0001-lockdown" \
   "$(calls docker | grep '^volume|rm|device-iPhone')"
 check "Linux: udev rules and deployed files are removed" "rm|-vf|/etc/udev/rules.d/90_mcloud.rules

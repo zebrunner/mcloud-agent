@@ -2,7 +2,8 @@
 # shellcheck disable=SC2034
 # The settings and the checks of the project for tests/lint.sh (CONVENTIONS.md): mcloud-agent.
 
-scripts=(zebrunner.sh patch/*.sh scripts/*.sh tests/*.sh roles/mac-devices/templates/zebrunner-device-listener roles/common/files/zebrunner-farm)
+scripts=(zebrunner.sh patch/*.sh scripts/*.sh tests/*.sh roles/mac-devices/templates/zebrunner-device-listener roles/common/files/zebrunner-farm
+  roles/mac-devices/files/zebrunner-sim-firewall roles/mac-devices/files/zebrunner-simulator-ssh)
 # the local data of a farm
 generated=(backup logs DeveloperDiskImages)
 dockerfiles=(tests/Dockerfile)
