@@ -385,6 +385,15 @@ remove_simulators_ssh_key() {
   fi
 }
 
+# remove_sim_firewall: the firewall of the iOS simulators (macOS, README.md#ios-simulators): its pf rules, the ACL of the
+# socket of usbmuxd, its line of /etc/pf.conf, its launch daemon and its files removed by zebrunner-sim-firewall itself
+remove_sim_firewall() {
+  local firewall="${ZEBRUNNER_SIM_FIREWALL:-/usr/local/bin/zebrunner-sim-firewall}"
+  [[ "$(uname)" == "Darwin" && -f "$firewall" ]] || return 0
+  ui_info "Removing the firewall of the iOS simulators: ${firewall} uninstall"
+  sudo "$firewall" uninstall
+}
+
 # setup_file <example> <file>: the file made from the example (private: the settings have secrets), a backup <file>.bak
 # of an existing one
 setup_file() {
@@ -669,8 +678,9 @@ shutdown() {
   ### The variable of the earlier versions in the shell profiles
   remove_profile_variable
 
-  ### The ssh key of the iOS simulators
+  ### The ssh key and the firewall of the iOS simulators
   remove_simulators_ssh_key
+  remove_sim_firewall
 
   ### The autostart of the devices after a reboot
   if autostart_enabled || [[ -f "$(autostart_file)" ]]; then
