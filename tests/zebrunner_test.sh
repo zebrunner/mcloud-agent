@@ -155,6 +155,9 @@ check_contains "the invite is the next step" "1. The administrator of MCloud inv
 check_contains "the join is the next step" "2. Enroll this host: ./zebrunner.sh join and paste the join string" "$output"
 check_contains "the devices are a step" "3. Declare the devices in 'devices:' of 'config/devices.yml'" "$output"
 check_contains "the doctor is a step" "4. Check the settings, the enrollment and the network to MCloud: ./zebrunner.sh doctor" "$(unwrapped "$output")"
+check_contains "the tunnel is checked after the deploy" \
+  "(with the WireGuard tunnel of MCloud the deploy of step 5 sets the tunnel up: doctor checks it and the network through it after the deploy)" \
+  "$(unwrapped "$output")"
 check_contains "the deploy is a step" "5. Deploy the agent: ./zebrunner.sh ansible" "$output"
 check_not_contains "no manual settings" "variables.env" "$output"
 output="$(OS=Linux zbr "" setup)"
@@ -485,6 +488,7 @@ output="$(OS=Linux YAML_PYTHON="${WORK}/bin/yaml-python" zbr "${join_string}\n" 
 check "join enrolls the host" "0" "$?"
 rm -f "${WORK}/bin/python3" "${WORK}/bin/yaml-python"
 check_contains "join reports the label and the address" "enrolled in MCloud 192.168.88.2 as host-2, its address is 192.168.77.2" "$output"
+check_not_contains "without the tunnel: no note of the tunnel" "The WireGuard tunnel is set up by" "$output"
 check_contains "the enrollment goes to MCloud over HTTPS with the pinned key only" "--pinnedpubkey|sha256//${pin}|" "$(calls curl)"
 check_contains "the enrollment URL" "https://192.168.88.2:443/api/v1/nodes/enroll" "$(calls curl)"
 check_not_contains "the invite is not in the arguments of curl" "$invite" "$(calls curl)"
@@ -558,6 +562,9 @@ output="$(OS=Linux YAML_PYTHON="${WORK}/bin/yaml-python" zbr "${join_string}\n" 
 check "join with the WireGuard tunnel of MCloud" "0" "$?"
 rm -f "${WORK}/bin/python3" "${WORK}/bin/yaml-python"
 check_contains "join reports the tunnel" "The WireGuard tunnel of MCloud is on: MCloud is 10.234.0.1 in it" "$output"
+check_contains "join tells that doctor checks the tunnel after the deploy" \
+  "The WireGuard tunnel is set up by ./zebrunner.sh ansible: before it doctor checks the settings and the enrollment, after it the tunnel and the network to MCloud through it." \
+  "$(unwrapped "$output")"
 wg_public_key="$(sed -n 's/.*"wgPublicKey": "\([^"]*\)".*/\1/p' "${WORK}/mcloud/enroll_input")"
 wg_private_key="$(sed -n 's/^WG_PRIVATE_KEY: "\(.*\)"$/\1/p' "$vars")"
 check "the private WireGuard key is written" "44" "${#wg_private_key}"
@@ -687,7 +694,7 @@ echo 200 > "${WORK}/mcloud/self_code"
 doctor_run() {
   printf '' | env -i HOME="${WORK}/home" PATH="${WORK}/bin:/usr/bin:/bin:/usr/sbin:/sbin" TERM=dumb STUB_DIR="$WORK" \
     FAKE_UNAME=Linux DOCTOR_FARM="${WORK}/farm" DOCTOR_FARM_ENV="${WORK}/farm.env" DOCTOR_DEVICES="${WORK}/devices.txt" \
-    ZEBRUNNER_PYTHON="$YAML_PYTHON" USB_STATS_KERNEL_LOG="${WORK}/kernel.log" USB_STATS_DOCKER_LOG="${WORK}/docker.log" \
+    DOCTOR_WG_SERVICE="${WORK}/wg-service" ZEBRUNNER_PYTHON="$YAML_PYTHON" USB_STATS_KERNEL_LOG="${WORK}/kernel.log" USB_STATS_DOCKER_LOG="${WORK}/docker.log" \
     USB_STATS_SYSFS="${WORK}/sysfs" USB_MAP_SYSFS="${WORK}/usb-sysfs" /bin/bash "${AGENT}/zebrunner.sh" doctor 2>&1 | unwrap
   return "${PIPESTATUS[1]}"
 }
@@ -901,7 +908,8 @@ exec /usr/bin/id "$@"'
 doctor_run_macos() {
   printf '' | env -i HOME="${WORK}/home" PATH="${WORK}/bin:/usr/bin:/bin:/usr/sbin:/sbin" TERM=dumb STUB_DIR="$WORK" \
     FAKE_UNAME=Darwin DOCTOR_FARM="${WORK}/farm" DOCTOR_FARM_ENV="${WORK}/farm.env" DOCTOR_DEVICES="${WORK}/devices.txt" \
-    DOCTOR_SIM_FIREWALL="${WORK}/sim-firewall" ZEBRUNNER_PYTHON="$YAML_PYTHON" /bin/bash "${AGENT}/zebrunner.sh" doctor 2>&1 | unwrap
+    DOCTOR_SIM_FIREWALL="${WORK}/sim-firewall" DOCTOR_WG_SERVICE="${WORK}/wg-service" ZEBRUNNER_PYTHON="$YAML_PYTHON" \
+    /bin/bash "${AGENT}/zebrunner.sh" doctor 2>&1 | unwrap
 }
 sim_udid="B1B07E76-0000-0000-0000-000000000001"
 printf '%s\n' "id=${sim_udid}|os=ios|name=Sim|location=loc|appium_port=7481|adb_port=7482|min_port=7485|max_port=7490|connection=ios-sim|wda_file=|wda_bundleid=|address=|wda_port=8110|mjpeg_port=|connect_port=" > "${WORK}/devices.txt"
@@ -968,6 +976,27 @@ check_not_contains "the tunnel off: no check of the tunnel" "WireGuard" "$(docto
 cp "${WORK}/vars.wireguard" "$vars"
 chmod 600 "$vars"
 self_answer 10.234.0.2 > "${WORK}/mcloud/self_answer"
+# right after the join, before the first deploy: no service of the tunnel (${WORK}/wg-service), no interface
+printf '%s\n' 10.234.0.1:4446 10.234.0.1:7250 10.234.0.1:7270 > "${WORK}/net/closed"
+date +%s > "${WORK}/wg_handshake"
+reset_calls
+output="$(doctor_run)"
+check "the tunnel before the deploy: no problem" "0" "$?"
+check_contains "the tunnel before the deploy: one warning" \
+  "warn the WireGuard tunnel to MCloud is not deployed yet: the interface mcloud-node, the handshake and mcloud-grid and the ZeroMQ of STF at WG_SERVER_ADDRESS 10.234.0.1 are checked after the deploy" "$output"
+check_contains "the tunnel before the deploy: the deploy is the fix" "./zebrunner.sh ansible sets it up, then ./zebrunner.sh doctor again" "$output"
+check_not_contains "the tunnel before the deploy: the interface is not checked" "the interface mcloud-node is down" "$output"
+check "the tunnel before the deploy: the handshake is not checked" "" "$(calls wg)"
+check_not_contains "the tunnel before the deploy: nothing is checked through it" "10.234.0.1:" "$output"
+check_not_contains "the tunnel before the deploy: WG_ADDRESS is not checked as an address of this host" \
+  "STF_PROVIDER_HOST 10.234.0.2 (10.234.0.2) is not an address of this host" "$output"
+check_contains "the tunnel before the deploy: the public name of MCloud is checked" \
+  "MCloud (PUBLIC_IP): farm.example.com:443 (192.168.88.2) accepts connections" "$output"
+check_contains "the tunnel before the deploy: STF_PROVIDER_HOST is still WG_ADDRESS" "STF_PROVIDER_HOST 192.168.77.2 is not WG_ADDRESS 10.234.0.2" \
+  "$(sed 's/^STF_PROVIDER_HOST:.*/STF_PROVIDER_HOST: "192.168.77.2"/' "${WORK}/vars.wireguard" > "$vars" && doctor_run)"
+cp "${WORK}/vars.wireguard" "$vars"
+chmod 600 "$vars"
+: > "${WORK}/net/closed"
 echo "10.234.0.2" > "${WORK}/net/local"
 echo "10.234.0.2" > "${WORK}/net/source"
 date +%s > "${WORK}/wg_handshake"
@@ -992,13 +1021,15 @@ check_contains "mcloud-grid not answering through the tunnel is a problem" \
   "mcloud-grid through the tunnel (WG_SERVER_ADDRESS): 10.234.0.1:4446 (10.234.0.1) does not accept connections" "$(doctor_run)"
 : > "${WORK}/net/closed"
 echo "192.168.77.2" > "${WORK}/net/local"
+# deployed: the service of the tunnel exists
+: > "${WORK}/wg-service"
 output="$(doctor_run)"
 check "the tunnel down fails" "1" "$?"
 check_contains "the interface of the tunnel is down" "the interface mcloud-node is down: WG_ADDRESS 10.234.0.2 is not an address of this host" "$output"
 check_contains "the fix of the tunnel down" "sudo systemctl restart wg-quick@mcloud-node" "$output"
 sed -i.bak 's/^WG_SERVER_PUBLIC_KEY:.*/WG_SERVER_PUBLIC_KEY: "abc"/' "$vars" && rm -f "${vars}.bak"
 check_contains "an invalid WireGuard key is a problem" "WG_SERVER_PUBLIC_KEY is not a WireGuard key of ./zebrunner.sh join" "$(doctor_run)"
-rm -f "${WORK}/bin/wg"
+rm -f "${WORK}/bin/wg" "${WORK}/wg-service"
 echo "192.168.77.2" > "${WORK}/net/source"
 self_answer 192.168.77.2 > "${WORK}/mcloud/self_answer"
 cp "${WORK}/vars.joined" "$vars"
