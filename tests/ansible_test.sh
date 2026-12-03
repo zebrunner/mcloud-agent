@@ -258,6 +258,21 @@ for role in devices mac-devices; do
     "$(playbook "$role" --tags validate --extra-vars '{"WG_ENABLED": true}')"
   check_contains "${role}: the settings of the tunnel pass" "The settings of the WireGuard tunnel are valid." \
     "$(playbook "$role" --tags validate --extra-vars "$wireguard")"
+  check_contains "${role}: without the tunnel the private addresses pass" \
+    "The traffic to MCloud without the WireGuard tunnel stays in a private network." "$(playbook "$role" --tags validate)"
+  check_contains "${role}: the tunnel needs no private network" "The traffic to MCloud goes through the WireGuard tunnel." \
+    "$(playbook "$role" --tags validate --extra-vars "$(sed 's/"STF_PROVIDER_HOST": "[^"]*"/"STF_PROVIDER_HOST": "10.234.0.2", "SELENIUM_HUB_HOST": "1.2.3.4"/' <<< "$wireguard")")"
+  output="$(playbook "$role" --tags validate --extra-vars '{"SELENIUM_HUB_HOST": "1.2.3.4"}')"
+  check_contains "${role}: without the tunnel a public MCloud fails" \
+    "WG_ENABLED is false and the traffic to MCloud is not in a private network (1.2.3.4 public 1.2.3.4)" "$output"
+  check_contains "${role}: without the tunnel a public MCloud: the deploy stops" "failed=1" "$output"
+  check_contains "${role}: without the tunnel a public address of the host fails" "(1.2.3.5 public 1.2.3.5)" \
+    "$(playbook "$role" --tags validate --extra-vars '{"STF_PROVIDER_HOST": "1.2.3.5"}')"
+  check_contains "${role}: without the tunnel a name that is not resolved fails" "(mcloud.invalid unresolved)" \
+    "$(playbook "$role" --tags validate --extra-vars '{"SELENIUM_HUB_HOST": "mcloud.invalid"}')"
+  output="$(playbook "$role" --tags validate --extra-vars '{"SELENIUM_HUB_HOST": "1.2.3.4", "MCLOUD_ALLOW_PLAINTEXT_NODE": true}')"
+  check_contains "${role}: MCLOUD_ALLOW_PLAINTEXT_NODE deploys it" "failed=0" "$output"
+  check_contains "${role}: MCLOUD_ALLOW_PLAINTEXT_NODE warns" "WARNING: MCLOUD_ALLOW_PLAINTEXT_NODE is true and the traffic to MCloud is not in a private network (1.2.3.4 public 1.2.3.4)" "$output"
   extra="$(sed 's/"WG_ENDPOINT": "[^"]*"/"WG_ENDPOINT": "mcloud.example.com:70000"/' <<< "$wireguard")"
   check_contains "${role}: an invalid endpoint of the tunnel fails" "invalid in config/settings.yml: WG_ENDPOINT (" \
     "$(playbook "$role" --tags validate --extra-vars "$extra")"

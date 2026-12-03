@@ -112,6 +112,58 @@
          else 'The WireGuard tunnel to MCloud is off.' }}
   tags: [devices, precheck, validate]
 
+# without the WireGuard tunnel the hub reaches Appium and stf-proxy the screens of the devices over plain HTTP at
+# STF_PROVIDER_HOST: both STF_PROVIDER_HOST and MCloud (SELENIUM_HUB_HOST) must be private (a LAN), every address of a
+# name too (README.md#wireguard-tunnel); MCLOUD_ALLOW_PLAINTEXT_NODE deploys such a host anyway with a warning
+- name: Find the network of the plain traffic to MCloud
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_playbook_python }}"
+      - "{{ agent_dir }}/patch/netcheck.py"
+      - scope
+      - "{{ STF_PROVIDER_HOST | default('', true) | string | trim }}"
+      - "{{ SELENIUM_HUB_HOST | default('', true) | string | trim }}"
+  register: common_scope
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  delegate_to: localhost
+  become: false
+  when: not WG_ENABLED | default(false) | bool
+  tags: [devices, precheck, validate]
+
+- name: Check the WireGuard tunnel outside a private network
+  vars:
+    common_plaintext: "{{ not WG_ENABLED | default(false) | bool and common_scope.rc | default(0) != 0 }}"
+    common_allow_plaintext: "{{ MCLOUD_ALLOW_PLAINTEXT_NODE | default(false) | bool }}"
+  ansible.builtin.assert:
+    that: not common_plaintext or common_allow_plaintext
+    fail_msg: >-
+      WG_ENABLED is false and the traffic to MCloud is not in a private network
+      ({{ common_scope.stdout_lines | default([]) | reject('match', '.* private$') | join(', ') }}): the hub would reach
+      Appium and stf-proxy the screens of the devices unencrypted. Turn the WireGuard tunnel of mcloud on
+      (NODES_WIREGUARD=true) and join this host again, or keep MCloud and this host in one private network
+      (README.md#wireguard-tunnel). MCLOUD_ALLOW_PLAINTEXT_NODE: true in config/settings.yml deploys it anyway, only for
+      a network you trust.
+    success_msg: >-
+      {{ 'The traffic to MCloud goes through the WireGuard tunnel.' if WG_ENABLED | default(false) | bool
+         else ('WARNING: the traffic to MCloud is not in a private network and not in the WireGuard tunnel '
+               ~ '(MCLOUD_ALLOW_PLAINTEXT_NODE: true): the hub reaches Appium and stf-proxy the screens unencrypted.'
+               if common_plaintext else 'The traffic to MCloud without the WireGuard tunnel stays in a private network.') }}
+  tags: [devices, precheck, validate]
+
+- name: Warn about the plain traffic to MCloud outside a private network
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: MCLOUD_ALLOW_PLAINTEXT_NODE is true and the traffic to MCloud is not in a private network
+      ({{ common_scope.stdout_lines | default([]) | reject('match', '.* private$') | join(', ') }}): the hub reaches Appium
+      and stf-proxy the screens of the devices unencrypted, anyone on the way sees the hub token and the screens. Turn the
+      WireGuard tunnel of mcloud on (README.md#wireguard-tunnel).
+  when:
+    - not WG_ENABLED | default(false) | bool
+    - common_scope.rc | default(0) != 0
+  tags: [devices, precheck, validate]
+
 # the cleanup between the uses of the devices (README.md#cleanup): empty (the default of mcloud-device), true or false
 - name: Check the setting of the cleanup
   ansible.builtin.assert:
