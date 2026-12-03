@@ -217,7 +217,7 @@ setup() {
   ui_step 1 "The administrator of MCloud invites this host on its server: ./zebrunner.sh node-invite <label> <address>, the address is the one the MCloud server connects to: the addresses of this host are ${addresses:-unknown}; in the network of the MCloud server the address there (on the MCloud server itself its LAN address, not 127.0.0.1)."
   ui_step 2 "Enroll this host: ./zebrunner.sh join and paste the join string of step 1. It writes the connection to MCloud into '${vars}'."
   ui_step 3 "Declare the devices in 'devices:' of '${devices}': the udid (adb devices, idevice_id -l), a unique name and unique ports."
-  ui_step 4 "Check the settings, the enrollment and the network to MCloud: ./zebrunner.sh doctor"
+  ui_step 4 "Check the settings, the enrollment and the network to MCloud: ./zebrunner.sh doctor (with the WireGuard tunnel of MCloud the deploy of step 5 sets the tunnel up: doctor checks it and the network through it after the deploy)"
   ui_step 5 "Deploy the agent: ./zebrunner.sh ansible (${autostart_step}, README.md#autostart)"
   ui_step 6 "Start the devices: zebrunner-farm start, then zebrunner-farm status and ./zebrunner.sh doctor. zebrunner-farm knows this folder: zebrunner-farm ansible deploys again from any folder."
 
@@ -472,6 +472,9 @@ join() {
   "$python" patch/enroll.py "$vars" "$CURVE_PUBLIC_KEY" || exit 1
   ui_section "Next steps"
   ui_info "Next: ./zebrunner.sh doctor checks the settings, ./zebrunner.sh ansible deploys them and zebrunner-farm restart recreates the containers of the devices with the token of this host."
+  if grep -qx 'WG_ENABLED: true' "$vars"; then
+    ui_info "The WireGuard tunnel is set up by ./zebrunner.sh ansible: before it doctor checks the settings and the enrollment, after it the tunnel and the network to MCloud through it."
+  fi
 }
 
 # rosetta_state: Rosetta 2 of the Mac for the linux/amd64 image of appium: 'intel' (not

@@ -18,6 +18,11 @@ DOCTOR_FARM_ENV="${DOCTOR_FARM_ENV:-/usr/local/etc/zebrunner-farm.env}"
 DOCTOR_DEVICES="${DOCTOR_DEVICES:-/usr/local/bin/mcloud-devices.txt}"
 # the folder of wg-quick of macOS: <interface>.name has the utun of the interface
 DOCTOR_WG_RUN_DIR="${DOCTOR_WG_RUN_DIR:-/var/run/wireguard}"
+# the service of the WireGuard tunnel the deploy sets up, by default the one of the OS: the settings of
+# wg-quick@mcloud-node (Linux), the launch daemon com.zebrunner.wireguard (macOS)
+DOCTOR_WG_SERVICE="${DOCTOR_WG_SERVICE:-}"
+# true when WG_ENABLED is true and the deploy has not set up the tunnel yet: the checks through it wait for the deploy
+DOCTOR_WG_PENDING=""
 # the firewall of the iOS simulators of macOS, deployed by the mac-devices role
 DOCTOR_SIM_FIREWALL="${DOCTOR_SIM_FIREWALL:-/usr/local/bin/zebrunner-sim-firewall}"
 
@@ -438,9 +443,26 @@ wireguard_handshake() {
   fi
 }
 
+# wireguard_deployed: the deploy set up the tunnel to MCloud (its service exists) or its interface is up
+wireguard_deployed() {
+  local service="$DOCTOR_WG_SERVICE"
+  if [[ -z "$service" && "$(uname)" == "Darwin" ]]; then
+    service=/Library/LaunchDaemons/com.zebrunner.wireguard.plist
+  elif [[ -z "$service" ]]; then
+    service=/etc/systemd/system/wg-quick@mcloud-node.service.d/zebrunner.conf
+  fi
+  [[ -e "$service" ]] || probe local "$(setting WG_ADDRESS)" > /dev/null 2>&1
+}
+
+# through_pending_tunnel <host>: the host is MCloud in the tunnel the deploy has not set up yet
+through_pending_tunnel() {
+  [[ "$DOCTOR_WG_PENDING" == "true" && -n "$1" && "$1" == "$(setting WG_SERVER_ADDRESS)" ]]
+}
+
 # doctor_wireguard: the WireGuard tunnel to MCloud of WG_ENABLED (README.md#wireguard-tunnel): the interface mcloud-node
 # has WG_ADDRESS, a handshake with MCloud within 3 minutes (MCloud sends one every 2 minutes on a used tunnel, the node
-# keeps it with PersistentKeepalive), mcloud-grid answers at the address of MCloud in the tunnel
+# keeps it with PersistentKeepalive), mcloud-grid answers at the address of MCloud in the tunnel. Before the first
+# deploy (./zebrunner.sh join, then doctor) the tunnel does not exist yet: one warning, the checks through it wait
 doctor_wireguard() {
   [[ "$(setting WG_ENABLED)" == "true" ]] || return 0
   doctor_section "WireGuard tunnel" "the interface mcloud-node to MCloud $(setting WG_ENDPOINT)"
@@ -456,10 +478,18 @@ doctor_wireguard() {
     doctor_warn "the tunnel is not checked without python3"
     return 0
   fi
-  if probe local "$address" > /dev/null 2>&1; then
+  if ! wireguard_deployed; then
+    DOCTOR_WG_PENDING="true"
+    doctor_warn "the WireGuard tunnel to MCloud is not deployed yet: the interface mcloud-node, the handshake and mcloud-grid and the ZeroMQ of STF at WG_SERVER_ADDRESS ${server} are checked after the deploy" \
+      "./zebrunner.sh ansible sets it up, then ./zebrunner.sh doctor again"
+  elif probe local "$address" > /dev/null 2>&1; then
     doctor_ok "the interface mcloud-node is up with WG_ADDRESS ${address}"
   else
     doctor_fail "the interface mcloud-node is down: WG_ADDRESS ${address} is not an address of this host, the devices cannot publish their ports" "$restart"
+  fi
+  if [[ "$DOCTOR_WG_PENDING" == "true" ]]; then
+    doctor_wireguard_address "$address"
+    return 0
   fi
   handshake="$(wireguard_handshake)"
   if [[ -z "$handshake" ]]; then
@@ -472,8 +502,13 @@ doctor_wireguard() {
     doctor_fail "the last handshake with MCloud ${server} was ${handshake} seconds ago (more than 3 minutes)" "the UDP of $(setting WG_ENDPOINT) from this host (the firewall of MCloud: NODES_WG_PORT), MCloud revoked this host or knows another key of it (./zebrunner.sh join again)"
   fi
   check_endpoint "mcloud-grid through the tunnel (WG_SERVER_ADDRESS)" "$server" "$(setting SELENIUM_HUB_PORT | grep . || echo 4446)" "the tunnel to MCloud (above) and NODES_WIREGUARD=true of mcloud"
-  if [[ "$(setting STF_PROVIDER_HOST)" != "$address" ]]; then
-    doctor_fail "STF_PROVIDER_HOST $(setting STF_PROVIDER_HOST) is not WG_ADDRESS ${address}: MCloud connects to this host through the tunnel" "./zebrunner.sh join with a new join string (README.md#wireguard-tunnel)"
+  doctor_wireguard_address "$address"
+}
+
+# doctor_wireguard_address <WG_ADDRESS>: MCloud connects to this host through the tunnel, at STF_PROVIDER_HOST
+doctor_wireguard_address() {
+  if [[ "$(setting STF_PROVIDER_HOST)" != "$1" ]]; then
+    doctor_fail "STF_PROVIDER_HOST $(setting STF_PROVIDER_HOST) is not WG_ADDRESS ${1}: MCloud connects to this host through the tunnel" "./zebrunner.sh join with a new join string (README.md#wireguard-tunnel)"
   fi
 }
 
@@ -566,14 +601,17 @@ doctor_network() {
   port="$(setting PUBLIC_IP_PORT)"
   check_endpoint "MCloud (PUBLIC_IP)" "$public_ip" "$port" \
     "the devices reach the public name of MCloud: resolve it to the address of the MCloud server in its network (e.g. /etc/hosts, README.md#device-hosts-in-a-private-network)"
-  check_endpoint "mcloud-grid (SELENIUM_HUB_HOST)" "$(setting SELENIUM_HUB_HOST)" "$(setting SELENIUM_HUB_PORT)" \
-    "the address of the MCloud server and the port of mcloud-grid (4446), see Firewall of mcloud"
+  # through the tunnel the deploy has not set up yet: checked after it (doctor_wireguard warns)
+  through_pending_tunnel "$(setting SELENIUM_HUB_HOST)" ||
+    check_endpoint "mcloud-grid (SELENIUM_HUB_HOST)" "$(setting SELENIUM_HUB_HOST)" "$(setting SELENIUM_HUB_PORT)" \
+      "the address of the MCloud server and the port of mcloud-grid (4446), see Firewall of mcloud"
   # the devices connect to the SUB and the PUSH of the triproxies only: the dealers are no port of the nodes (MCloud
   # refuses the keys of the nodes there and need not publish them)
   for name in STF_PROVIDER_CONNECT_SUB STF_PROVIDER_CONNECT_PUSH; do
     endpoint="$(setting "$name")"
     [[ -n "$endpoint" ]] || continue
     endpoint="${endpoint#tcp://}"
+    through_pending_tunnel "${endpoint%:*}" && continue
     check_endpoint "STF ZeroMQ (${name})" "${endpoint%:*}" "${endpoint##*:}" "tcp://<MCloud server>:<port> of the triproxies, see Firewall of mcloud"
   done
 
@@ -596,6 +634,8 @@ doctor_provider_host() {
   local route_source
   provider_host="$(setting STF_PROVIDER_HOST)"
   [[ -n "$provider_host" ]] || return 0
+  # WG_ADDRESS of the tunnel the deploy has not set up yet: doctor_wireguard warns
+  [[ "$DOCTOR_WG_PENDING" == "true" && "$provider_host" == "$(setting WG_ADDRESS)" ]] && return 0
   provider_address="$(first_address "$provider_host")"
   if [[ -z "$provider_address" ]]; then
     doctor_fail "STF_PROVIDER_HOST ${provider_host} is not resolved" "an address of this host, or a name the MCloud server resolves"
