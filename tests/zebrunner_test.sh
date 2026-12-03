@@ -666,10 +666,13 @@ elif state.startswith("fail "):
     sys.exit(1)
 PYTHON
 cp "${WORK}/bin/docker" "${WORK}/docker"
-# docker of no container (inspect fails) and no device
+# docker of no container (inspect fails) and no device; `ps` prints ${WORK}/docker-ps (<name> <state>), `logs <options...>
+# <container>` the log ${WORK}/docker-logs/<container>
 # the stub body is expanded when the stub runs
 # shellcheck disable=SC2016
 stub docker '[[ "$1" == "inspect" ]] && exit 1
+[[ "$1" == "ps" ]] && cat "${STUB_DIR}/docker-ps" 2> /dev/null
+[[ "$1" == "logs" ]] && cat "${STUB_DIR}/docker-logs/${*: -1}" 2> /dev/null
 exit 0'
 echo "farm.example.com 192.168.88.2" > "${WORK}/net/hosts"
 echo "192.168.77.2" > "${WORK}/net/local"
@@ -847,6 +850,24 @@ self_answer 192.168.77.2 > "${WORK}/mcloud/self_answer"
 # the remote debug through the adb relay of mcloud
 printf '%s\n' "id=emu1|os=android|name=Emu|location=loc|appium_port=7471|adb_port=7472|min_port=7475|max_port=7480|connection=android-sim|wda_file=/dev/null|wda_bundleid=x|address=host:5557|wda_port=|mjpeg_port=|connect_port=" > "${WORK}/devices.txt"
 check_contains "the deployed devices are checked" "Emu: no running container" "$(doctor_run)"
+# the log of Appium: a refused registration with the grid, then (after STF bound the device) a registration
+echo "device-Emu-emu1-appium running" > "${WORK}/docker-ps"
+mkdir -p "${WORK}/docker-logs"
+appium_log="${WORK}/docker-logs/device-Emu-emu1-appium"
+refused="[Appium] An attempt to register with the grid https://farm.example.com:443 was unsuccessful: Device with udid emu1 is not bound to a node in STF yet."
+echo "$refused" > "$appium_log"
+output="$(doctor_run)"
+check_contains "the running containers of a device" "ok   Emu: 1 containers run" "$output"
+check_contains "a refused registration of Appium is reported" \
+  "Emu: the hub refuses the Appium node: An attempt to register with the grid https://farm.example.com:443 was unsuccessful" "$output"
+echo "[Appium] Appium is registered with the grid https://farm.example.com:443 after 1 failed attempt" >> "$appium_log"
+check_not_contains "a registration after the refused one is not a problem" "the hub refuses the Appium node" "$(doctor_run)"
+echo "[Appium] Appium successfully registered with the Selenium Grid 3 hub at https://farm.example.com:443" >> "$appium_log"
+check_not_contains "nor the next registrations (the debug level)" "the hub refuses the Appium node" "$(doctor_run)"
+echo "[Appium] An attempt to register with the grid https://farm.example.com:443 was unsuccessful again: Request failed with code 503" >> "$appium_log"
+check_contains "a refused registration after a registration is reported" \
+  "Emu: the hub refuses the Appium node: An attempt to register with the grid https://farm.example.com:443 was unsuccessful again" "$(doctor_run)"
+rm -rf "${WORK}/docker-ps" "${WORK}/docker-logs"
 check_contains "the remote debug of a private address is explained" \
   "adb connect of STF (the remote debug) reaches 192.168.77.2 from its network only" "$(doctor_run)"
 sed -i.bak 's/^REMOTE_CONNECT_HOST:.*/REMOTE_CONNECT_HOST: farm.example.com/' "$vars" && rm -f "${vars}.bak"
