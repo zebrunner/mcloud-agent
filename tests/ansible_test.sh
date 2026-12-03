@@ -792,7 +792,9 @@ tasks="$(playbook mac-devices --list-tasks --tags simulators)"
 for task in "Create the user of the simulators" "Authorize the ssh key of the simulators for the user of the simulators" \
   "Deny the user of the simulators the home and the agent folder of the user of the deploy" \
   "Remove the ssh key of the simulators from the user of the deploy" "Copy the forced command of the ssh key of the simulators" \
-  "Report the simulators of the devices that the user of the simulators does not have"; do
+  "Report the simulators of the devices that the user of the simulators does not have" \
+  "Copy the rules of the firewall of the simulators" "Copy the launch daemon of the firewall of the simulators" \
+  "Turn on the firewall of the simulators" "Remove the rules, the ACL, the launch daemon and the files of the firewall of the simulators"; do
   check_contains "mac-devices: the simulators: ${task}" "$task" "$tasks"
 done
 key_options="$(sed -n 's/^ *restrict,from=/restrict,from=/p' "${REPO}/roles/mac-devices/tasks/usbmuxd.yml")"
@@ -807,5 +809,52 @@ check "the forced command reads no login file of the user" "" \
   "$(HOME="$WORK" BASH_ENV="${WORK}/evil" SSH_ORIGINAL_COMMAND='echo "${BASH_ENV:-}"' bash "$forced" 2>&1)"
 check_contains "mac-devices: the addresses of the settings pass" "failed=0" \
   "$(playbook mac-devices --tags validate --extra-vars "USBMUXD_SOCKET_ADDRESS=10.0.0.5:2345 ADB_SERVER_SOCKET_ADDRESS=host.docker.internal:5038")"
+
+# the firewall of the iOS simulators (README.md#ios-simulators): the rules of the pf anchor zebrunner.simulators refuse
+# the connections of the user of the simulators to the ports of the farm on this host
+fw_devices='{"devices": [
+  {"id": "ios1", "os": "ios", "name": "iPhone", "appium_port": 7431, "min_port": 7435, "max_port": 7440},
+  {"id": "and1", "os": "android", "name": "Pixel", "appium_port": 7441, "adb_port": 7442, "min_port": 7445, "max_port": 7450, "connect_port": 7460},
+  {"id": "emu1", "os": "android", "name": "Emu", "appium_port": 7451, "min_port": 7452, "max_port": 7456, "connection": "android-sim", "address": "host.docker.internal:5555"},
+  {"id": "sim1", "os": "ios", "name": "Sim", "appium_port": 7461, "min_port": 7462, "max_port": 7462, "connection": "ios-sim", "wda_port": 8110},
+  {"id": "sim2", "os": "ios", "name": "Sim2", "appium_port": 7463, "min_port": 7464, "max_port": 7464, "connection": "ios-sim", "wda_port": 8120, "mjpeg_port": "8130"}]}'
+# render_firewall <destination> [ansible arguments...]: the rules of the firewall of the simulators of fw_devices
+render_firewall() {
+  local dest="$1"
+  shift
+  render "${REPO}/roles/mac-devices/templates/zebrunner-simulators.pf" "$dest" \
+    --extra-vars "@${REPO}/roles/mac-devices/defaults/main.yml" --extra-vars "@${REPO}/roles/common/defaults/main.yml" \
+    --extra-vars "$fw_devices" --extra-vars "mac_devices_sim_user=mcloud-sim mac_devices_fw_uid=401" "$@"
+}
+render_firewall "${WORK}/simulators.pf" || exit 1
+rules="$(grep -v '^#' "${WORK}/simulators.pf" | grep .)"
+# $farm_ports is a macro of pf
+# shellcheck disable=SC2016
+check "the firewall of the simulators: the ports of usbmuxd, adb and the devices, the ports of WebDriverAgent of the simulators" \
+  'farm_ports = "{ 2222, 5037, 5555, 7431, 7441, 7442, 7451, 7460, 7461, 7462, 7463, 7464, 8110, 8111, 8120, 8130, 7435:7440, 7445:7450, 7452:7456 }"
+block return out quick on lo0 proto tcp from any to any port $farm_ports user 401 flags S/SA' "$rules"
+render_firewall "${WORK}/simulators-wg.pf" --extra-vars "$wireguard" \
+  --extra-vars "USBMUXD_SOCKET_ADDRESS=host.docker.internal:2345 ADB_SERVER_SOCKET_ADDRESS=host.docker.internal:5038" || exit 1
+rules="$(grep -v '^#' "${WORK}/simulators-wg.pf" | grep .)"
+check_contains "the firewall of the simulators: the ports of the addresses of the settings" 'farm_ports = "{ 2345, 5038, 5555,' "$rules"
+check_contains "the firewall of the simulators: the WireGuard network of MCloud" \
+  'block return out quick proto tcp from any to 10.234.0.0/24 user 401 flags S/SA
+block return out quick proto udp from any to 10.234.0.0/24 user 401' "$rules"
+# pfctl -n parses the rules without root and loads nothing
+if command -v pfctl > /dev/null 2>&1; then
+  run_check "pfctl accepts the rules of the firewall of the simulators" pfctl -nf "${WORK}/simulators.pf"
+  run_check "pfctl accepts the rules with the WireGuard network" pfctl -nf "${WORK}/simulators-wg.pf"
+else
+  skip_check "pfctl accepts the rules of the firewall of the simulators" "needs pfctl (macOS)"
+fi
+render "${REPO}/roles/mac-devices/templates/ZebrunnerSimFirewall.plist" "${WORK}/ZebrunnerSimFirewall.plist" \
+  --extra-vars "mac_devices_sim_user=mcloud-sim" || exit 1
+check_contains "the launch daemon of the firewall of the simulators turns it on for the user of the simulators at the boot" \
+  "<string>/usr/local/bin/zebrunner-sim-firewall</string>
+        <string>up</string>
+        <string>mcloud-sim</string>" "$(cat "${WORK}/ZebrunnerSimFirewall.plist")"
+if command -v plutil > /dev/null 2>&1; then
+  check "ZebrunnerSimFirewall: valid plist" "${WORK}/ZebrunnerSimFirewall.plist: OK" "$(plutil -lint "${WORK}/ZebrunnerSimFirewall.plist")"
+fi
 
 finish
