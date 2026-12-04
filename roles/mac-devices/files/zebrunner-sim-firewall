@@ -1,0 +1,196 @@
+#!/bin/bash
+# zebrunner-sim-firewall: the firewall of the iOS simulators of a macOS host (README.md#ios-simulators). The apps under
+# test of the simulators run on the host as SIMULATOR_USER and share its network and its local sockets: the packet
+# filter (pf) refuses the connections that user opens to the ports of the farm on the addresses of this host (the adb
+# server of the USB Android devices, the relay of usbmuxd, the ports of the devices and the WebDriverAgent of the
+# simulators: the rules of the anchor zebrunner.simulators rendered by the deploy) and to the WireGuard network of
+# MCloud, and an ACL denies it the socket of usbmuxd (the USB iOS devices). Run as root by the launch daemon
+# com.zebrunner.sim-firewall at the boot and by the deploy:
+#   zebrunner-sim-firewall up <user>   loads the rules, evaluates them from pf.conf, turns pf on, denies usbmuxd
+#   zebrunner-sim-firewall uninstall   removes the rules, the ACL, the line of pf.conf and the files of the firewall
+# SIM_FIREWALL_ROOT prefixes the paths (the tests).
+
+ROOT="${SIM_FIREWALL_ROOT:-}"
+ANCHOR="zebrunner.simulators"
+LABEL="com.zebrunner.sim-firewall"
+RULES="${ROOT}/etc/pf.anchors/${ANCHOR}"
+PF_CONF="${ROOT}/etc/pf.conf"
+USBMUXD_SOCKET="${ROOT}/var/run/usbmuxd"
+# the boot time and the token of the reference of pf of this script (pfctl -E)
+TOKEN_FILE="${ROOT}/var/run/zebrunner-sim-firewall.token"
+PLIST="${ROOT}/Library/LaunchDaemons/${LABEL}.plist"
+SELF="${ROOT}/usr/local/bin/zebrunner-sim-firewall"
+BEGIN_MARK="# >>> zebrunner-mcloud simulators"
+END_MARK="# <<< zebrunner-mcloud simulators"
+# connect() of a unix socket needs write
+ACL_RIGHTS="read,write,append"
+# the seconds to wait for the socket of usbmuxd at the boot
+USBMUXD_WAIT="${SIM_FIREWALL_USBMUXD_WAIT:-60}"
+
+# log <message>: a line of the log of the launch daemon (/var/log/zebrunner-sim-firewall.log) or of the deploy
+log() {
+  echo "$(date '+%Y-%m-%d %H:%M:%S') zebrunner-sim-firewall: $1"
+}
+
+# fail <message>: logs the error to stderr, returns 1
+fail() {
+  log "ERROR: $1" >&2
+  return 1
+}
+
+# pf_conf_block: the lines of pf.conf that evaluate the rules of the anchor
+pf_conf_block() {
+  printf '%s\n' "$BEGIN_MARK" \
+    "# the firewall of the iOS simulators of Zebrunner MCloud (zebrunner-sim-firewall), removed by ./zebrunner.sh shutdown" \
+    "anchor \"${ANCHOR}\"" "$END_MARK"
+}
+
+# write_pf_conf <file>: pf.conf replaced by the file (its owner and mode kept) when pfctl accepts it; the file is removed
+write_pf_conf() {
+  local output
+  if ! output="$(pfctl -nf "$1" 2>&1)"; then
+    rm -f "$1"
+    fail "pfctl refuses the new ${PF_CONF}, it is not changed: ${output}"
+    return 1
+  fi
+  cat "$1" > "$PF_CONF" && rm -f "$1"
+}
+
+# add_pf_conf_block: the anchor evaluated by pf.conf, before the filter rules of macOS (com.apple/*) so that none of them
+# passes the connections first; nothing when pf.conf has it
+add_pf_conf_block() {
+  grep -qxF "anchor \"${ANCHOR}\"" "$PF_CONF" 2> /dev/null && return 0
+  [[ -f "$PF_CONF" ]] || fail "${PF_CONF} does not exist" || return 1
+  local tmp="${PF_CONF}.zebrunner-$$"
+  BLOCK="$(pf_conf_block)" awk '
+    !done && /^anchor "com\.apple\/\*"/ { print ENVIRON["BLOCK"]; done = 1 }
+    { print }
+    END { if (!done) print ENVIRON["BLOCK"] }
+  ' "$PF_CONF" > "$tmp" || {
+    rm -f "$tmp"
+    return 1
+  }
+  write_pf_conf "$tmp" && log "${PF_CONF} evaluates the anchor ${ANCHOR}"
+}
+
+# remove_pf_conf_block: the lines of add_pf_conf_block removed from pf.conf; 1 when pf.conf has none
+remove_pf_conf_block() {
+  grep -qxF "$BEGIN_MARK" "$PF_CONF" 2> /dev/null || return 1
+  local tmp="${PF_CONF}.zebrunner-$$"
+  awk -v begin="$BEGIN_MARK" -v end="$END_MARK" '$0 == begin { skip = 1 } !skip { print } $0 == end { skip = 0 }' \
+    "$PF_CONF" > "$tmp" || {
+    rm -f "$tmp"
+    return 1
+  }
+  write_pf_conf "$tmp" && log "${PF_CONF} does not evaluate the anchor ${ANCHOR} any more"
+}
+
+# boot_time: the seconds of the boot of macOS, a token of an earlier boot is not valid
+boot_time() {
+  sysctl -n kern.boottime | sed -E 's/^\{ sec = ([0-9]+),.*/\1/'
+}
+
+# pf_enabled: 0 when pf is on
+pf_enabled() {
+  pfctl -s info 2> /dev/null | grep -q '^Status: Enabled'
+}
+
+# held_token: the token of the reference of pf of this script taken after the boot, nothing otherwise
+held_token() {
+  local boot token
+  read -r boot token < "$TOKEN_FILE" 2> /dev/null || return 0
+  [[ "$boot" == "$(boot_time)" && "$token" =~ ^[0-9]+$ ]] && echo "$token"
+}
+
+# enable_pf: pf on with a reference of its own (pfctl -E): pf stays on when another program releases its reference
+enable_pf() {
+  local token output
+  token="$(held_token)"
+  if [[ -n "$token" ]] && pf_enabled; then
+    return 0
+  fi
+  [[ -z "$token" ]] || pfctl -X "$token" > /dev/null 2>&1
+  output="$(pfctl -E 2>&1)" || fail "pfctl -E: ${output}" || return 1
+  token="$(sed -n 's/^Token : *//p' <<< "$output")"
+  echo "$(boot_time) ${token}" > "$TOKEN_FILE"
+  log "pf is on (token ${token})"
+}
+
+# release_pf: the reference of pf of this script released (pf stays on while other programs hold theirs)
+release_pf() {
+  local token
+  token="$(held_token)"
+  [[ -z "$token" ]] || pfctl -X "$token" > /dev/null 2>&1
+  rm -f "$TOKEN_FILE"
+}
+
+# usbmuxd_entries: the ACL entries of this script on the socket of usbmuxd, one per line
+usbmuxd_entries() {
+  # ls -le shows the ACL
+  # shellcheck disable=SC2012
+  ls -le "$USBMUXD_SOCKET" 2> /dev/null | sed -nE "s/^ *[0-9]+: (user:[^ ]+ deny ${ACL_RIGHTS})\$/\1/p"
+}
+
+# allow_usbmuxd: the ACL entries of this script removed from the socket of usbmuxd
+allow_usbmuxd() {
+  local entry
+  while IFS= read -r entry; do
+    [[ -z "$entry" ]] || chmod -a "$entry" "$USBMUXD_SOCKET"
+  done <<< "$(usbmuxd_entries)"
+}
+
+# deny_usbmuxd <user>: an ACL denies the user the socket of usbmuxd (srw-rw-rw-, root): the pair records and the
+# services of the USB iOS devices; launchd creates the socket at the boot, the ACL is set again then
+deny_usbmuxd() {
+  local i
+  for ((i = 0; i < USBMUXD_WAIT; i++)); do
+    [[ -S "$USBMUXD_SOCKET" ]] && break
+    sleep 1
+  done
+  [[ -S "$USBMUXD_SOCKET" ]] || fail "the socket ${USBMUXD_SOCKET} of usbmuxd does not exist" || return 1
+  allow_usbmuxd
+  chmod +a "user:$1 deny ${ACL_RIGHTS}" "$USBMUXD_SOCKET" || fail "the ACL of ${USBMUXD_SOCKET} is not set" || return 1
+  log "$1 is denied ${USBMUXD_SOCKET}"
+}
+
+# up <user>: the firewall of the simulators of the user on
+up() {
+  local user="$1" output
+  if [[ ! "$user" =~ ^[a-z_][a-z0-9_.-]{0,31}$ || "$user" == root ]]; then
+    fail "usage: zebrunner-sim-firewall up <user of the simulators, not root>"
+    return 2
+  fi
+  [[ -f "$RULES" ]] || fail "the rules ${RULES} do not exist: ./zebrunner.sh ansible deploys them" || return 1
+  output="$(pfctl -a "$ANCHOR" -f "$RULES" 2>&1)" || fail "pfctl refuses ${RULES}: ${output}" || return 1
+  log "the rules of ${RULES} are loaded into the anchor ${ANCHOR}"
+  add_pf_conf_block || return 1
+  # the main ruleset of the boot (com.apple.pfctl) or of an earlier pf.conf
+  if ! pfctl -s rules 2> /dev/null | grep -qF "anchor \"${ANCHOR}\""; then
+    output="$(pfctl -f "$PF_CONF" 2>&1)" || fail "pfctl refuses ${PF_CONF}: ${output}" || return 1
+    log "${PF_CONF} is loaded"
+  fi
+  enable_pf || return 1
+  deny_usbmuxd "$user"
+}
+
+# uninstall: the firewall of the simulators off and removed; pf stays on while other programs hold their references
+uninstall() {
+  launchctl bootout "system/${LABEL}" > /dev/null 2>&1
+  pfctl -a "$ANCHOR" -F all > /dev/null 2>&1
+  if remove_pf_conf_block; then
+    pfctl -f "$PF_CONF" > /dev/null 2>&1
+  fi
+  release_pf
+  allow_usbmuxd
+  rm -f "$RULES" "$PLIST" "$SELF"
+  log "removed"
+}
+
+case "${1:-}" in
+up) up "${2:-}" ;;
+uninstall) uninstall ;;
+*)
+  echo "usage: zebrunner-sim-firewall up <user> | uninstall" >&2
+  exit 2
+  ;;
+esac

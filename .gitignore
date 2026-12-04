@@ -1,9 +1,37 @@
+# >>> mcloud-conventions: the shared part, changed in https://github.com/zebrunner/mcloud-conventions
+# IDE
+.idea/
+*.iml
+# the lint tools of `make lint`
+.venv/
+# macOS
+.DS_Store
+# <<< mcloud-conventions
+# the project: the local settings and data of a farm
 *.bak
 backup/*
 variables.env
 .env
 logs/*.log
-roles/devices/vars/main.yml
-roles/mac-devices/vars/main.yml
+config/*
+!config/*.original
+# the settings of the earlier versions, the playbooks refuse them
+roles/devices/vars/
+roles/mac-devices/vars/
+defaults/
 DeveloperDiskImages
-.idea/
+# the cache of patch/settings.py imported by patch/enroll.py
+__pycache__/
+become.yml
+# the ssh key of the iOS simulators (the mac-devices role): a shell of the user
+ssh/
+# the key material of the MDM and the farm, kept out of the checkout anyway (README of mcloud-mdm: Keys and certificates)
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.key
+*.pem
+*.der
+*.csr
+*.mobileconfig

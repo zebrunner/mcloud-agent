@@ -1,9 +1,4 @@
 ---
-
-- hosts: devices_servers
-  become: true
-  vars_files:
-    - defaults/main.yml
-  roles:
-    - mac-devices
-    - download
+# The deploy of the agent of the earlier commands: agent.yml deploys the role of the OS of the host
+- name: Deploy MCloud agent
+  ansible.builtin.import_playbook: agent.yml
