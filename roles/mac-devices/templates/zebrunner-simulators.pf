@@ -1,0 +1,43 @@
+#jinja2: lstrip_blocks: True
+# The firewall of the iOS simulators (README.md#ios-simulators): the rules of the pf anchor zebrunner.simulators,
+# loaded by zebrunner-sim-firewall (the launch daemon com.zebrunner.sim-firewall) and deployed by ./zebrunner.sh ansible.
+#
+# The apps under test of the simulators run on this host as {{ mac_devices_sim_user }} (uid {{ mac_devices_fw_uid }})
+# and share its network: the connections they open to the ports of the farm on the addresses of this host (the
+# loopback and the other addresses of this host all go through lo0) are refused at once (return): the adb server of the
+# USB Android devices, the relay of usbmuxd, the ports of the devices of config/devices.yml (Appium, STF, adb, the
+# WebDriverAgent of the simulators and of the proxied devices, the adb of the emulators). Only the first packet (SYN)
+# of a connection the user opens matches (flags S/SA): the connections Docker Desktop opens to the WebDriverAgent of a
+# simulator (a socket of the user that listens, its replies are SYN+ACK) pass.
+{% set mac_devices_fw_ports = [USBMUXD_SOCKET_ADDRESS | string | regex_replace('^.*:', '') | int,
+                               ADB_SERVER_SOCKET_ADDRESS | string | regex_replace('^.*:', '') | int] %}
+{% set mac_devices_fw_ranges = [] %}
+{% for device in devices %}
+{%   for key in ['appium_port', 'adb_port', 'connect_port', 'wda_port', 'mjpeg_port'] %}
+{%     if device[key] is defined and device[key] | string | trim is regex('^[0-9]+$') %}
+{%       set _ = mac_devices_fw_ports.append(device[key] | string | trim | int) %}
+{%     endif %}
+{%   endfor %}
+{%   if device.wda_port is defined and device.wda_port | string | trim is regex('^[0-9]+$') and device.mjpeg_port is not defined %}
+{%     set _ = mac_devices_fw_ports.append((device.wda_port | string | trim | int) + 1) %}
+{%   endif %}
+{%   if device.address is defined and device.address | string | trim is regex(':[0-9]+$') %}
+{%     set _ = mac_devices_fw_ports.append(device.address | string | trim | regex_replace('^.*:', '') | int) %}
+{%   endif %}
+{%   if device.min_port | default('') | string | trim is regex('^[0-9]+$') and device.max_port | default('') | string | trim is regex('^[0-9]+$') %}
+{%     if (device.min_port | int) < (device.max_port | int) %}
+{%       set _ = mac_devices_fw_ranges.append((device.min_port | int | string) ~ ':' ~ (device.max_port | int | string)) %}
+{%     else %}
+{%       set _ = mac_devices_fw_ports.append(device.min_port | int) %}
+{%     endif %}
+{%   endif %}
+{% endfor %}
+farm_ports = "{ {{ ((mac_devices_fw_ports | select('gt', 0) | select('lt', 65536) | unique | sort | map('string') | list)
+                  + (mac_devices_fw_ranges | unique | sort | list)) | join(', ') }} }"
+block return out quick on lo0 proto tcp from any to any port $farm_ports user {{ mac_devices_fw_uid }} flags S/SA
+{% if WG_ENABLED | default(false) | bool and WG_NETWORK | default('', true) | string | trim is regex('^[0-9A-Fa-f.:]+/[0-9]{1,3}$') %}
+
+# the WireGuard network of MCloud (WG_NETWORK): MCloud and the ports of the devices of the other hosts of the farm
+block return out quick proto tcp from any to {{ WG_NETWORK | trim }} user {{ mac_devices_fw_uid }} flags S/SA
+block return out quick proto udp from any to {{ WG_NETWORK | trim }} user {{ mac_devices_fw_uid }}
+{% endif %}

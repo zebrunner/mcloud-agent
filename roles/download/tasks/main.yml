@@ -1,22 +1,88 @@
 ---
+# A failed pull is reported but does not stop the deploy: the image may exist locally only. A pull refused for the rate
+# ("toomanyrequests: Rate exceeded" of ECR Public, which limits the pulls of an address without a login: a clean host
+# pulls every image at once) is tried up to 4 times, 15 s apart; another failure is not.
+# The images are pulled for the platform of the host (arm64 on Apple Silicon), appium is linux/amd64 only.
+# A connector is pulled for the platforms (os) of the registered devices only; without a list of devices, for both.
+# docker runs as the user of the deploy, like zebrunner-farm: with its access to docker (the docker group on Linux, the
+# context of Docker Desktop on macOS) and its login of ~/.docker/config.json, not the ones of root.
+- name: Platforms of the devices
+  ansible.builtin.set_fact:
+    download_platforms: "{{ ['android', 'ios'] if devices | default(none) is none else devices | map(attribute='os') | unique | list }}"
+  tags: [pull, download]
 
-- name: Pull an Zebrunner MCloud device image
-  shell: docker pull "{{ DEVICE_IMAGE }}:{{ DEVICE_VERSION }}"
+- name: Pull Zebrunner images
+  ansible.builtin.command: docker pull {{ '--platform linux/amd64 ' if item.amd64 else '' }}"{{ item.image }}"
+  become: false
+  loop:
+    - {image: "{{ DEVICE_IMAGE }}:{{ DEVICE_VERSION }}", amd64: false}
+    - {image: "{{ APPIUM_IMAGE }}:{{ APPIUM_VERSION }}", amd64: true}
+    - {image: "{{ UPLOADER_IMAGE }}:{{ UPLOADER_VERSION }}", amd64: false}
+    - {image: "{{ IOS_CONNECTOR_IMAGE }}:{{ IOS_CONNECTOR_VERSION }}", amd64: false, os: ios}
+    - {image: "{{ ANDROID_CONNECTOR_IMAGE }}:{{ ANDROID_CONNECTOR_VERSION }}", amd64: false, os: android}
+  loop_control:
+    label: "{{ item.image }}"
+  when: item.os is not defined or item.os in download_platforms
+  register: download_images_pull
+  retries: 3
+  delay: 15
+  until: download_images_pull is succeeded or 'toomanyrequests' not in (download_images_pull.stderr | default(''))
+  ignore_errors: true
+  changed_when: false
+  tags: [pull, download]
 
-- name: Pull an Zebrunner Appium image
-  shell: docker pull "{{ APPIUM_IMAGE }}:{{ APPIUM_VERSION }}"
+- name: Check that images failed to pull exist locally
+  ansible.builtin.command: docker image inspect "{{ item.item.image }}"
+  become: false
+  loop: "{{ download_images_pull.results | select('failed') | list }}"
+  loop_control:
+    label: "{{ item.item.image }}"
+  changed_when: false
+  tags: [pull, download]
 
-- name: Pull an Zebrunner Uploader image
-  shell: docker pull "{{ UPLOADER_IMAGE }}:{{ UPLOADER_VERSION }}"
-
-- name: Pull an Zebrunner Mitm image
-  shell: docker pull "{{ MITM_IMAGE }}:{{ MITM_VERSION }}"
-
-- name: Pull an Zebrunner Connector image
-  shell: docker pull "{{ IOS_CONNECTOR_IMAGE }}:{{ IOS_CONNECTOR_VERSION }}"
-
-- name: Pull an Zebrunner Connector image
-  shell: docker pull "{{ ANDROID_CONNECTOR_IMAGE }}:{{ ANDROID_CONNECTOR_VERSION }}"
-
+# the shared network of DEVICE_NETWORK_ISOLATION=false; zebrunner-farm creates the network of every device otherwise
 - name: Create infra network if absent
-  shell: docker network inspect "{{ STF_DOCKER_NETWORK }}" >/dev/null 2>&1 || docker network create "{{ STF_DOCKER_NETWORK }}"
+  ansible.builtin.shell: docker network inspect "{{ STF_DOCKER_NETWORK }}" >/dev/null 2>&1 || docker network create "{{ STF_DOCKER_NETWORK }}"
+  become: false
+  changed_when: false
+  when: not DEVICE_NETWORK_ISOLATION | bool
+  tags: [pull, download]
+
+# The Developer Disk Images of the iOS devices (README.md#developer-disk-images): a shallow sparse clone, updated by every
+# deploy, as the user of the deploy, the owner of the agent folder. The checkout holds the images the connector mounts only
+# (DeveloperDiskImages, PersonalizedImages/*_Personalized), not the Cryptex ones; the blobs of the other paths are not
+# fetched (--filter=blob:none). ansible.builtin.git has no sparse checkout, hence git itself; the patterns of
+# core.sparseCheckout (not "git sparse-checkout") work with the git of Ubuntu 20.04 too, read-tree applies them to an
+# earlier full clone. checkout -f: the commit fetched into a shallow clone is not a descendant of the earlier one, and a
+# local change is dropped. A failed clone or update does not stop the deploy: the connector mounts the earlier checkout
+# or downloads the images itself.
+- name: Clone the Developer Disk Images of the iOS devices
+  ansible.builtin.shell: |  # noqa: command-instead-of-module
+    set -eu
+    dest={{ (DDI_DIR | default('', true) or agent_dir ~ '/DeveloperDiskImages') | quote }}
+    mkdir -p "$dest"
+    cd "$dest"
+    git init -q .
+    git remote remove origin 2> /dev/null || true
+    git remote add origin {{ DDI_REPO | quote }}
+    before="$(git rev-parse -q --verify HEAD || true)"
+    git config core.sparseCheckout true
+    printf '%s\n' '/*' '!/*/' '/DeveloperDiskImages/' '/PersonalizedImages/*_Personalized/' > .git/info/sparse-checkout
+    git fetch -q --depth 1 --filter=blob:none origin {{ DDI_VERSION | quote }}
+    git checkout -q -f --detach FETCH_HEAD
+    git read-tree -mu HEAD
+    [ "$before" = "$(git rev-parse HEAD)" ] || echo updated
+  args:
+    executable: /bin/bash
+  become: false
+  when: DDI_ENABLED | bool and 'ios' in download_platforms
+  register: download_ddi
+  changed_when: "'updated' in download_ddi.stdout"
+  ignore_errors: true
+  tags: [pull, download]
+
+- name: Report the Developer Disk Images not updated
+  ansible.builtin.debug:
+    msg: "The Developer Disk Images of {{ DDI_REPO }} ({{ DDI_VERSION }}) are not updated: the connectors mount the earlier clone or download the images"
+  when: download_ddi is failed
+  tags: [pull, download]

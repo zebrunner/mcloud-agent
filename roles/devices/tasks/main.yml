@@ -1,5 +1,4 @@
 ---
-
-- name: Configure device on Linux
-  include_tasks: udev.yml
+- name: Configure devices on Linux server
+  ansible.builtin.import_tasks: udev.yml
   tags: registerDevices

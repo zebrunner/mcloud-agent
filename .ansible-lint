@@ -1,0 +1,8 @@
+---
+skip_list:
+  # DEVICE_IMAGE, PUBLIC_IP etc. are set in config/settings.yml of the existing farms
+  - var-naming[pattern]
+  # devices: is the list of the devices in config/devices.yml of the existing farms
+  - var-naming[no-role-prefix]
+  # mac-devices is the role name of the existing macOS farms
+  - role-name
