@@ -129,6 +129,11 @@ S3_REGION:
 # before, e.g. for a tool that reaches WebDriverAgent at the Wi-Fi address of the device)
 # WDA_BIND_ADDRESS: all
 
+# [OPTIONAL] iOS: the log of WebDriverAgent (README.md#webdriveragent-log): true: the connector writes it and appium
+# shares it into the artifacts of every session; false (the default): no log, it grows by 4-5 GB a day per device on a
+# busy farm
+# SHARE_WDA_LOG: true
+
 # [OPTIONAL] iOS: the seconds a device may stay unavailable before its connector stops, a wireless device is awaited
 # that long (README.md#wireless-devices): empty is the default of the connector (600), 0: forever; unavailable_timeout
 # of a device overrides it

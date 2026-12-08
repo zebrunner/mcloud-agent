@@ -132,6 +132,11 @@ DDI_DIR:
 # the connector (the loopback of the device for usb, of the host for a simulator), all: every interface
 WDA_BIND_ADDRESS:
 
+# The log of WebDriverAgent (XCTest) of the iOS devices (README.md#webdriveragent-log): true: the connector writes it
+# and appium shares it into the artifacts of every session; false: none is written (an older connector still writes
+# it, appium empties it), on a busy farm it grows by 4-5 GB a day per device and nobody reads it unshared
+SHARE_WDA_LOG: false
+
 # The encrypted backup of the secrets of this host (README.md#encrypted-backup), not used by the deploy:
 # ./zebrunner.sh backup also writes backup/encrypted/mcloud-agent-<host>-<time>.tar.age for these age recipients
 # (age1pq1..., age1... or ssh-ed25519/ssh-rsa public keys, separated by commas or a YAML list), nothing when empty; the
