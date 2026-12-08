@@ -478,6 +478,9 @@ create_containers() {
     if [[ -n "${WDA_BIND_ADDRESS:-}" ]]; then
       bind_args=(-e WDA_BIND_ADDRESS="$WDA_BIND_ADDRESS")
     fi
+    # the log of WebDriverAgent (README.md#webdriveragent-log): the connector writes it and appium shares it into the
+    # artifacts of the sessions with true only, appium empties the log of an older connector with false
+    local wda_log_args=(-e SHARE_WDA_LOG="${SHARE_WDA_LOG:-false}")
     # how long the device may stay unavailable before the connector stops (DEVICE_UNAVAILABLE_TIMEOUT of the connector,
     # a wireless device is awaited that long): 'unavailable_timeout' of the device, else the setting of the host, else
     # the default of the connector
@@ -516,6 +519,7 @@ create_containers() {
       -e DEVICE_UDID="$dev_udid" \
       "${reboot_args[@]+"${reboot_args[@]}"}" \
       "${bind_args[@]+"${bind_args[@]}"}" \
+      "${wda_log_args[@]}" \
       "${unavailable_args[@]+"${unavailable_args[@]}"}" \
       "${macos_connector_args[@]+"${macos_connector_args[@]}"}" \
       "${peer_cap_args[@]+"${peer_cap_args[@]}"}" \
@@ -540,6 +544,7 @@ create_containers() {
     appium_head_args=(--link "${dev_container}-stf":device --link "${dev_container}-connector":connector "${wda_args[@]}"
       "${appium_args[@]+"${appium_args[@]}"}")
     appium_cli_args=(-e APPIUM_CLI="--session-override")
+    appium_platform_args=("${wda_log_args[@]}")
     # adb_port of the node capabilities of appium
     appium_adb_port="${dev_adb_port:-5037}"
 
