@@ -5,13 +5,13 @@ DEVICE_IMAGE: public.ecr.aws/zebrunner/mcloud-device
 DEVICE_VERSION: 3.1
 
 APPIUM_IMAGE: public.ecr.aws/zebrunner/appium
-APPIUM_VERSION: 3.1
+APPIUM_VERSION: 3.1.1
 
 UPLOADER_IMAGE: public.ecr.aws/zebrunner/uploader
 UPLOADER_VERSION: 3.6.2
 
 IOS_CONNECTOR_IMAGE: public.ecr.aws/zebrunner/mcloud-ios-connector
-IOS_CONNECTOR_VERSION: 2.0
+IOS_CONNECTOR_VERSION: 2.0.1
 
 ANDROID_CONNECTOR_IMAGE: public.ecr.aws/zebrunner/mcloud-android-connector
 ANDROID_CONNECTOR_VERSION: 2.0

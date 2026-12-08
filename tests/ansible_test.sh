@@ -552,10 +552,12 @@ for role in devices mac-devices; do
   check_contains "${role}: no keep list of the host by default" "CLEANUP_KEEP_PACKAGES=''" "$farm"
   check_contains "${role}: no forward networks by default" "STF_FORWARD_ALLOW=''" "$farm"
   check_contains "${role}: app size check default" "APPIUM_APP_SIZE_DISABLE=false" "$farm"
-  render_farm "$role" "${WORK}/farm" --extra-vars '{"APPIUM_RELAXED_SECURITY": true, "APPIUM_APP_SIZE_DISABLE": true}' || exit 1
+  check_contains "${role}: the WebDriverAgent log is not shared by default" "SHARE_WDA_LOG=false" "$farm"
+  render_farm "$role" "${WORK}/farm" --extra-vars '{"APPIUM_RELAXED_SECURITY": true, "APPIUM_APP_SIZE_DISABLE": true, "SHARE_WDA_LOG": true}' || exit 1
   farm="$(cat "${WORK}/farm")"
   check_contains "${role}: relaxed security true is lower case" "APPIUM_RELAXED_SECURITY=true" "$farm"
   check_contains "${role}: app size check true is lower case" "APPIUM_APP_SIZE_DISABLE=true" "$farm"
+  check_contains "${role}: SHARE_WDA_LOG true is lower case" "SHARE_WDA_LOG=true" "$farm"
   extra='{"STF_PROVIDER_CLEANUP": false, "CLEANUP_KEEP_PACKAGES": "com.example.app,com.example.tools.*", "STF_FORWARD_ALLOW": "10.1.2.0/24"}'
   render_farm "$role" "${WORK}/farm" --extra-vars "$extra" || exit 1
   farm="$(cat "${WORK}/farm")"

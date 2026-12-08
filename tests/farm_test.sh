@@ -994,6 +994,44 @@ for role in devices mac-devices; do
   mv "${WORK}/farm-${role}.env.saved" "${WORK}/farm-${role}.env"
 done
 
+section "SHARE_WDA_LOG"
+for role in devices mac-devices; do
+  check_contains "${role}: SHARE_WDA_LOG is false by default" "SHARE_WDA_LOG=false" "$(cat "${WORK}/farm-${role}.env")"
+  setup_case
+  usb_iphone
+  farm "$role" start iPhone_8_Plus > /dev/null
+  farm "$role" start iPhoneWiFi WiFi > /dev/null
+  for container in "${IPHONE}-connector" "${IPHONE}-appium" device-iPhoneWiFi-bbbb2222-connector device-iPhoneWiFi-bbbb2222-appium; do
+    check_contains "${role}: SHARE_WDA_LOG false is passed to ${container}" "|-e|SHARE_WDA_LOG=false|" "$(run_args "$container")"
+  done
+  check_not_contains "${role}: the Android containers get no SHARE_WDA_LOG" "SHARE_WDA_LOG" \
+    "$(run_args device-WiFi-192.168.1.50-connector)$(run_args device-WiFi-192.168.1.50-appium)"
+  cp "${WORK}/farm-${role}.env" "${WORK}/farm-${role}.env.saved"
+  sed -i.bak "s/^SHARE_WDA_LOG=.*/SHARE_WDA_LOG=true/" "${WORK}/farm-${role}.env"
+  setup_case
+  usb_iphone
+  farm "$role" start iPhone_8_Plus > /dev/null
+  farm "$role" start iPhoneWiFi WiFi > /dev/null
+  check_contains "${role}: SHARE_WDA_LOG is passed to the iOS connector" "|-e|SHARE_WDA_LOG=true|" "$(run_args "${IPHONE}-connector")"
+  check_contains "${role}: SHARE_WDA_LOG is passed to the iOS appium" "|-e|SHARE_WDA_LOG=true|" "$(run_args "${IPHONE}-appium")"
+  check_contains "${role}: SHARE_WDA_LOG is passed to the wireless iOS connector" "|-e|SHARE_WDA_LOG=true|" \
+    "$(run_args device-iPhoneWiFi-bbbb2222-connector)"
+  check_contains "${role}: SHARE_WDA_LOG is passed to the wireless iOS appium" "|-e|SHARE_WDA_LOG=true|" \
+    "$(run_args device-iPhoneWiFi-bbbb2222-appium)"
+  check_not_contains "${role}: the Android containers get no SHARE_WDA_LOG with true" "SHARE_WDA_LOG" \
+    "$(run_args device-WiFi-192.168.1.50-connector)$(run_args device-WiFi-192.168.1.50-appium)"
+  # the settings of an earlier deploy have no SHARE_WDA_LOG
+  sed -i.bak "/^SHARE_WDA_LOG=/d" "${WORK}/farm-${role}.env"
+  setup_case
+  usb_iphone
+  farm "$role" start iPhone_8_Plus > /dev/null
+  check_contains "${role}: without SHARE_WDA_LOG in the settings the iOS connector gets false" "|-e|SHARE_WDA_LOG=false|" \
+    "$(run_args "${IPHONE}-connector")"
+  check_contains "${role}: without SHARE_WDA_LOG in the settings the iOS appium gets false" "|-e|SHARE_WDA_LOG=false|" \
+    "$(run_args "${IPHONE}-appium")"
+  mv "${WORK}/farm-${role}.env.saved" "${WORK}/farm-${role}.env"
+done
+
 section "remote debug port"
 cp "${WORK}/devices.txt" "${WORK}/devices.saved"
 # WiFi: the port in the range, Emu: the port out of it
