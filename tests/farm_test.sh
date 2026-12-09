@@ -1032,6 +1032,38 @@ for role in devices mac-devices; do
   mv "${WORK}/farm-${role}.env.saved" "${WORK}/farm-${role}.env"
 done
 
+section "memory limits"
+for role in devices mac-devices; do
+  env_file="${WORK}/farm-${role}.env"
+  for setting in APPIUM_MEMORY_LIMIT=1g STF_MEMORY_LIMIT=1g CONNECTOR_MEMORY_LIMIT=512m UPLOADER_MEMORY_LIMIT=512m; do
+    check_contains "${role}: ${setting} by default" $'\n'"${setting}"$'\n' $'\n'"$(cat "$env_file")"$'\n'
+  done
+  cp "$env_file" "${env_file}.saved"
+  # with S3: the devices get their uploaders
+  sed -i.bak -e "s/^S3_BUCKET=.*/S3_BUCKET=bucket/" \
+    -e "s/^APPIUM_MEMORY_LIMIT=.*/APPIUM_MEMORY_LIMIT=2g/" -e "s/^STF_MEMORY_LIMIT=.*/STF_MEMORY_LIMIT=768m/" \
+    -e "s/^CONNECTOR_MEMORY_LIMIT=.*/CONNECTOR_MEMORY_LIMIT=256m/" -e "s/^UPLOADER_MEMORY_LIMIT=.*/UPLOADER_MEMORY_LIMIT=1g/" "$env_file"
+  setup_case
+  usb_iphone
+  farm "$role" start iPhone_8_Plus > /dev/null
+  farm "$role" start WiFi > /dev/null
+  for device in "$IPHONE" device-WiFi-192.168.1.50; do
+    check_contains "${role}: ${device} appium gets APPIUM_MEMORY_LIMIT" "|-m|2g|" "$(run_args "${device}-appium")"
+    check_contains "${role}: ${device} stf gets STF_MEMORY_LIMIT" "|-m|768m|" "$(run_args "${device}-stf")"
+    check_contains "${role}: ${device} connector gets CONNECTOR_MEMORY_LIMIT" "|-m|256m|" "$(run_args "${device}-connector")"
+    check_contains "${role}: ${device} uploader gets UPLOADER_MEMORY_LIMIT" "|-m|1g|" "$(run_args "${device}-uploader")"
+  done
+  # the settings of an earlier deploy have no limits but the one of appium
+  sed -i.bak "/^[A-Z]*_MEMORY_LIMIT=/d" "$env_file"
+  setup_case
+  farm "$role" start WiFi > /dev/null
+  for limit in appium:1g stf:1g connector:512m uploader:512m; do
+    check_contains "${role}: without the setting ${limit%%:*} gets ${limit#*:}" "|-m|${limit#*:}|" \
+      "$(run_args "device-WiFi-192.168.1.50-${limit%%:*}")"
+  done
+  mv "${env_file}.saved" "$env_file"
+done
+
 section "remote debug port"
 cp "${WORK}/devices.txt" "${WORK}/devices.saved"
 # WiFi: the port in the range, Emu: the port out of it
