@@ -42,6 +42,14 @@ APPIUM_APP_WAITING_TIMEOUT: 90
 
 RESTARTS_LIMIT: 50
 
+# The memory limits of the containers of a device (docker run --memory, README.md#memory-limits): a container that grows
+# over its limit is killed and restarted alone (RESTARTS_LIMIT), not a container of another device by the OOM killer of
+# the host
+APPIUM_MEMORY_LIMIT: 1g
+STF_MEMORY_LIMIT: 1g
+CONNECTOR_MEMORY_LIMIT: 512m
+UPLOADER_MEMORY_LIMIT: 512m
+
 # How long in seconds an iOS device (usb, wireless) may stay unavailable before its connector stops
 # (DEVICE_UNAVAILABLE_TIMEOUT of mcloud-ios-connector, 600 by default; 0: forever): empty is the default of the
 # connector, unavailable_timeout of a device overrides it. A wireless device is awaited that long (README.md#wireless-devices)
