@@ -359,6 +359,7 @@ create_containers() {
     fi
 
     ensure_container connector -itd \
+      -m "${CONNECTOR_MEMORY_LIMIT:-512m}" \
       --log-driver=local \
       --log-opt max-size=256m \
       --log-opt max-file=2 \
@@ -500,6 +501,7 @@ create_containers() {
     fi
 
     ensure_container connector -itd \
+      -m "${CONNECTOR_MEMORY_LIMIT:-512m}" \
       --log-driver=local \
       --log-opt max-size=256m \
       --log-opt max-file=2 \
@@ -601,6 +603,7 @@ create_containers() {
   [[ -n "$connect_proxy_from" ]] && cleanup_args+=(-e STF_CONNECT_PROXY_FROM="${connect_proxy_from}")
   MCLOUD_CA_PEM="${MCLOUD_CA_PEM:-}" STF_NODE_TOKEN="$MCLOUD_NODE_TOKEN" STF_ZMQ_CURVE_SECRET_KEY="$STF_ZMQ_CURVE_SECRET_KEY" \
     ensure_container stf -d \
+    -m "${STF_MEMORY_LIMIT:-1g}" \
     --log-driver=local \
     --log-opt max-size=256m \
     --log-opt max-file=2 \
@@ -650,7 +653,7 @@ create_containers() {
   # DEVICE_LOCATION: the recording card of the videos; the secrets in the environment of docker, as of STF
   MCLOUD_CA_PEM="${MCLOUD_CA_PEM:-}" NODE_REGISTRATION_TOKEN="$MCLOUD_NODE_TOKEN" ensure_container appium -itd \
     "${platform_args[@]+"${platform_args[@]}"}" \
-    -m 1g \
+    -m "${APPIUM_MEMORY_LIMIT:-1g}" \
     --log-driver=local \
     --log-opt max-size=256m \
     --log-opt max-file=2 \
@@ -690,6 +693,7 @@ create_containers() {
   [[ "$record_artifacts" == "true" ]] || return 0
   # the secrets in the environment of docker, as of STF
   AWS_ACCESS_KEY_ID="$S3_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$S3_SECRET" ensure_container uploader -d \
+    -m "${UPLOADER_MEMORY_LIMIT:-512m}" \
     --log-driver=local \
     --log-opt max-size=256m \
     --log-opt max-file=2 \
