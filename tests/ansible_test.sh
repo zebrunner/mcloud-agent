@@ -201,6 +201,35 @@ check_contains "devices: an invalid USB_DEVICE_GROUP fails" "USB_DEVICE_GROUP mu
   "$(playbook devices --tags validate --extra-vars '{"USB_DEVICE_GROUP": "plug dev"}')"
 check_contains "devices: adb_port is not obligatory" "max_port are obligatory;" "$(playbook devices --tags validate --extra-vars "$extra")"
 
+section "the ports of DEVICE_PORTS"
+# the last deploy (common_devices_file): B keeps its ports of the pool, C had ports out of it
+printf '%s\n' "id=b|appium_port=7406|min_port=7407|max_port=7411" "id=c|appium_port=7300|min_port=7301|max_port=7305" \
+  > "${WORK}/deployed.txt"
+pool="{\"DEVICE_PORTS\": \"7400-7499\", \"common_devices_file\": \"${WORK}/deployed.txt\", \"devices\": [
+  {\"id\": \"a\", \"name\": \"A\", \"os\": \"android\", \"connection\": \"wireless\"},
+  {\"id\": \"b\", \"name\": \"B\", \"os\": \"ios\", \"connection\": \"wireless\", \"address\": \"10.0.0.7\"},
+  {\"id\": \"c\", \"name\": \"C\", \"os\": \"android\", \"connection\": \"wireless\"}]}"
+for role in devices mac-devices; do
+  output="$(playbook "$role" --tags validate --extra-vars "$pool")"
+  check_contains "${role}: a device takes the first free ports" \
+    "Device 'A' takes appium_port 7400, min_port-max_port 7401-7405 of DEVICE_PORTS." "$output"
+  check_not_contains "${role}: a device keeps the ports of its last deploy" "Device 'B'" "$output"
+  check_contains "${role}: a deployed device with other ports is restarted" \
+    "its running containers keep the earlier ones until zebrunner-farm restart C." "$output"
+  check_contains "${role}: the devices with their ports are valid" "The settings of the 3 devices are valid." "$output"
+  check_contains "${role}: an invalid DEVICE_PORTS fails" "DEVICE_PORTS '80' of config/settings.yml is not a range of ports" \
+    "$(playbook "$role" --tags validate --extra-vars '{"DEVICE_PORTS": "80"}')"
+done
+check_contains "without DEVICE_PORTS a device needs its ports" "DEVICE_PORTS of config/settings.yml assigns the ports left out" \
+  "$(playbook devices --tags validate --extra-vars "${pool/7400-7499/}")"
+check_contains "the example devices need no DEVICE_PORTS" "failed=0" "$(playbook "$OS_ROLE" --tags validate)"
+# the files only (no precheck): the list of the devices has the ports of the pool
+output="$(playbook "$OS_ROLE" --check --diff --tags files --extra-vars "$pool")"
+check_contains "the list of the devices has the ports of the pool" \
+  "+id=a|os=android|name=A|location=|appium_port=7400|adb_port=|min_port=7401|max_port=7405|connection=wireless|" "$output"
+check_contains "the list of the devices has the ports of the last deploy" "+id=b|os=ios|name=B|location=|appium_port=7406|adb_port=|min_port=7407|max_port=7411|" \
+  "$output"
+
 section "prechecks of ${OS_ROLE}"
 output="$(playbook "$OS_ROLE" --check --tags precheck)"
 check_contains "OS is compatible" "OS is compatible: $(uname)" "$output"
