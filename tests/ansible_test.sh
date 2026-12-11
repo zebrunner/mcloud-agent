@@ -78,6 +78,7 @@ section "the playbook of both OS"
 # the tasks tagged always only: the check of the OS and the group of the host
 output="$(cd "$REPO" && ansible-playbook --inventory hosts agent.yml --tags never < /dev/null 2>&1)"
 check_contains "agent.yml: the OS is compatible" "OS is compatible: $(uname)" "$output"
+check_contains "agent.yml: the tasks tagged always pass without settings and devices" "failed=0" "$output"
 check_contains "agent.yml: the play of the OS has the host" "PLAY [Deploy MCloud agent for the Android and iOS devices of a $([[ "$OS_ROLE" == devices ]] && echo "Linux server" || echo "macOS host")]" "$output"
 check_contains "agent.yml: the play of the other OS has no host" "skipping: no hosts matched" "$output"
 check_not_contains "agent.yml: the groups of the OS are declared" "Could not match supplied host pattern" "$output"
@@ -886,6 +887,12 @@ check_contains "the firewall of the simulators: the ports of the addresses of th
 check_contains "the firewall of the simulators: the WireGuard network of MCloud" \
   'block return out quick proto tcp from any to 10.234.0.0/24 user 401 flags S/SA
 block return out quick proto udp from any to 10.234.0.0/24 user 401' "$rules"
+# the devices with the ports of DEVICE_PORTS (common_devices of roles/common/tasks/checks.yml) instead of their settings
+render_firewall "${WORK}/simulators-pool.pf" --extra-vars '{"common_devices": [
+  {"id": "sim1", "os": "ios", "name": "Sim", "appium_port": 7400, "min_port": 7401, "max_port": 7405, "connection": "ios-sim", "wda_port": 7498, "mjpeg_port": 7499}]}' || exit 1
+# shellcheck disable=SC2016
+check "the firewall of the simulators: the ports of DEVICE_PORTS" 'farm_ports = "{ 2222, 5037, 7400, 7498, 7499, 7401:7405 }"' \
+  "$(grep '^farm_ports' "${WORK}/simulators-pool.pf")"
 # pfctl -n parses the rules without root and loads nothing
 if command -v pfctl > /dev/null 2>&1; then
   run_check "pfctl accepts the rules of the firewall of the simulators" pfctl -nf "${WORK}/simulators.pf"
