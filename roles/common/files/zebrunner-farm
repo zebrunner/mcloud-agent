@@ -597,8 +597,15 @@ create_containers() {
   [[ -n "$connect_allowlist" ]] && cleanup_args+=(-e STF_CONNECT_ALLOWLIST="${connect_allowlist}")
   [[ -n "${STF_CONNECT_ALLOW:-}" ]] && cleanup_args+=(-e STF_CONNECT_ALLOW="${STF_CONNECT_ALLOW}")
   local connect_proxy_from="${STF_CONNECT_PROXY_FROM:-}"
+  local gateway
   if [[ -z "$connect_proxy_from" && "${WG_ENABLED:-false}" == "true" ]]; then
     connect_proxy_from="${WG_SERVER_ADDRESS:-}"
+    # MCloud on this machine (README.md#devices-on-the-mcloud-server): its relay connects to the port of the device
+    # published on this machine, the device sees the gateway of its docker network instead (docker translates it)
+    if [[ -n "$connect_proxy_from" ]] && local_addresses | grep -qxF "$connect_proxy_from" &&
+      gateway="$(network_gateway "$dev_network")" && [[ -n "$gateway" ]]; then
+      connect_proxy_from="${connect_proxy_from},${gateway}"
+    fi
   fi
   [[ -n "$connect_proxy_from" ]] && cleanup_args+=(-e STF_CONNECT_PROXY_FROM="${connect_proxy_from}")
   MCLOUD_CA_PEM="${MCLOUD_CA_PEM:-}" STF_NODE_TOKEN="$MCLOUD_NODE_TOKEN" STF_ZMQ_CURVE_SECRET_KEY="$STF_ZMQ_CURVE_SECRET_KEY" \
@@ -1117,6 +1124,12 @@ create_device_network() {
   container_line fail "NOT created" "$dev_network" "$(tail -n 1 <<< "$output")" \
     "docker network create --subnet <a free /28> ${dev_network}, then: zebrunner-farm start ${dev_device_name}"
   return 1
+}
+
+# network_gateway <network>: the IPv4 gateway of a docker network, nothing when docker does not know it
+network_gateway() {
+  docker network inspect --format '{{range .IPAM.Config}}{{.Gateway}} {{end}}' "$1" 2> /dev/null | tr ' ' '\n' |
+    grep -E '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' | head -1
 }
 
 # connect_device_host: the container of the emulator or the simulator of the device, the host of its address (e.g.
