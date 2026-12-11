@@ -54,6 +54,8 @@ case "$1" in
     ;;
   network)
     [[ "$2" != "inspect" || -z "$DOCKER_NO_NETWORK" ]] || exit 1
+    # the gateway of a network: 10.233.0.1
+    [[ "$2 $3" != "inspect --format" ]] || echo "10.233.0.1 "
     ;;
   logs)
     awk -v name="${*: -1}" '$1 == name { sub(/^[^ ]+ /, ""); print }' "${STUB_DIR}/docker_logs" 2> /dev/null
@@ -1147,6 +1149,11 @@ for role in devices mac-devices; do
     "$(run_args device-Emu-emu1-stf)"
   check "${role}: the tunnel: no port on another address" "" \
     "$(calls docker | grep '^run|' | tr '|' '\n' | grep -A1 -x -- '-p' | grep -v -x -- '-p' | grep -v '^10\.234\.0\.2:' | grep -v -x -- '--')"
+  setup_case
+  printf '%s\n' 192.168.1.10 10.234.0.1 10.234.0.2 > "${WORK}/addresses"
+  farm "$role" start Emu -q > /dev/null
+  check_contains "${role}: MCloud on this machine: its relay also from the gateway of the network of the device" \
+    "|-e|STF_CONNECT_PROXY_FROM=10.234.0.1,10.233.0.1|" "$(run_args device-Emu-emu1-stf)"
   render_farm "$role" "${WORK}/farm-${role}.env" || exit 1
   sed -i.bak "s|^MCLOUD_DEVICES=.*|MCLOUD_DEVICES=${WORK}/devices.txt|" "${WORK}/farm-${role}.env"
 done
