@@ -78,6 +78,7 @@ section "the playbook of both OS"
 # the tasks tagged always only: the check of the OS and the group of the host
 output="$(cd "$REPO" && ansible-playbook --inventory hosts agent.yml --tags never < /dev/null 2>&1)"
 check_contains "agent.yml: the OS is compatible" "OS is compatible: $(uname)" "$output"
+check_contains "agent.yml: the tasks tagged always pass without settings and devices" "failed=0" "$output"
 check_contains "agent.yml: the play of the OS has the host" "PLAY [Deploy MCloud agent for the Android and iOS devices of a $([[ "$OS_ROLE" == devices ]] && echo "Linux server" || echo "macOS host")]" "$output"
 check_contains "agent.yml: the play of the other OS has no host" "skipping: no hosts matched" "$output"
 check_not_contains "agent.yml: the groups of the OS are declared" "Could not match supplied host pattern" "$output"
@@ -200,6 +201,35 @@ check_contains "mac-devices: adb_port is obligatory for a USB Android device" "a
 check_contains "devices: an invalid USB_DEVICE_GROUP fails" "USB_DEVICE_GROUP must be the name of a group" \
   "$(playbook devices --tags validate --extra-vars '{"USB_DEVICE_GROUP": "plug dev"}')"
 check_contains "devices: adb_port is not obligatory" "max_port are obligatory;" "$(playbook devices --tags validate --extra-vars "$extra")"
+
+section "the ports of DEVICE_PORTS"
+# the last deploy (common_devices_file): B keeps its ports of the pool, C had ports out of it
+printf '%s\n' "id=b|appium_port=7406|min_port=7407|max_port=7411" "id=c|appium_port=7300|min_port=7301|max_port=7305" \
+  > "${WORK}/deployed.txt"
+pool="{\"DEVICE_PORTS\": \"7400-7499\", \"common_devices_file\": \"${WORK}/deployed.txt\", \"devices\": [
+  {\"id\": \"a\", \"name\": \"A\", \"os\": \"android\", \"connection\": \"wireless\"},
+  {\"id\": \"b\", \"name\": \"B\", \"os\": \"ios\", \"connection\": \"wireless\", \"address\": \"10.0.0.7\"},
+  {\"id\": \"c\", \"name\": \"C\", \"os\": \"android\", \"connection\": \"wireless\"}]}"
+for role in devices mac-devices; do
+  output="$(playbook "$role" --tags validate --extra-vars "$pool")"
+  check_contains "${role}: a device takes the first free ports" \
+    "Device 'A' takes appium_port 7400, min_port-max_port 7401-7405 of DEVICE_PORTS." "$output"
+  check_not_contains "${role}: a device keeps the ports of its last deploy" "Device 'B'" "$output"
+  check_contains "${role}: a deployed device with other ports is restarted" \
+    "its running containers keep the earlier ones until zebrunner-farm restart C." "$output"
+  check_contains "${role}: the devices with their ports are valid" "The settings of the 3 devices are valid." "$output"
+  check_contains "${role}: an invalid DEVICE_PORTS fails" "DEVICE_PORTS '80' of config/settings.yml is not a range of ports" \
+    "$(playbook "$role" --tags validate --extra-vars '{"DEVICE_PORTS": "80"}')"
+done
+check_contains "without DEVICE_PORTS a device needs its ports" "DEVICE_PORTS of config/settings.yml assigns the ports left out" \
+  "$(playbook devices --tags validate --extra-vars "${pool/7400-7499/}")"
+check_contains "the example devices need no DEVICE_PORTS" "failed=0" "$(playbook "$OS_ROLE" --tags validate)"
+# the files only (no precheck): the list of the devices has the ports of the pool
+output="$(playbook "$OS_ROLE" --check --diff --tags files --extra-vars "$pool")"
+check_contains "the list of the devices has the ports of the pool" \
+  "+id=a|os=android|name=A|location=|appium_port=7400|adb_port=|min_port=7401|max_port=7405|connection=wireless|" "$output"
+check_contains "the list of the devices has the ports of the last deploy" "+id=b|os=ios|name=B|location=|appium_port=7406|adb_port=|min_port=7407|max_port=7411|" \
+  "$output"
 
 section "prechecks of ${OS_ROLE}"
 output="$(playbook "$OS_ROLE" --check --tags precheck)"
@@ -857,6 +887,12 @@ check_contains "the firewall of the simulators: the ports of the addresses of th
 check_contains "the firewall of the simulators: the WireGuard network of MCloud" \
   'block return out quick proto tcp from any to 10.234.0.0/24 user 401 flags S/SA
 block return out quick proto udp from any to 10.234.0.0/24 user 401' "$rules"
+# the devices with the ports of DEVICE_PORTS (common_devices of roles/common/tasks/checks.yml) instead of their settings
+render_firewall "${WORK}/simulators-pool.pf" --extra-vars '{"common_devices": [
+  {"id": "sim1", "os": "ios", "name": "Sim", "appium_port": 7400, "min_port": 7401, "max_port": 7405, "connection": "ios-sim", "wda_port": 7498, "mjpeg_port": 7499}]}' || exit 1
+# shellcheck disable=SC2016
+check "the firewall of the simulators: the ports of DEVICE_PORTS" 'farm_ports = "{ 2222, 5037, 7400, 7498, 7499, 7401:7405 }"' \
+  "$(grep '^farm_ports' "${WORK}/simulators-pool.pf")"
 # pfctl -n parses the rules without root and loads nothing
 if command -v pfctl > /dev/null 2>&1; then
   run_check "pfctl accepts the rules of the firewall of the simulators" pfctl -nf "${WORK}/simulators.pf"

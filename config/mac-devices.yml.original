@@ -7,7 +7,10 @@
 #   id, name and location: letters, digits, '_', '.' and '-', the first one a letter or a digit (the spaces of a name become '_');
 #     they are the names of the containers, a wireless Android device at ip:port has the address in address
 #   appium_port: unique port value for sharing appium services from the container to outside selenium hub
-#   adb_port: USB Android: the port of the host forwarded to the device, unique on the host (see connection)
+#   appium_port, min_port and max_port: [optional] with DEVICE_PORTS of config/settings.yml: a device without all three
+#     takes them from that range and keeps them on the next deploys (README.md#port-pool)
+#   adb_port: USB Android: the port of the host forwarded to the device, unique on the host (see connection); from
+#     DEVICE_PORTS when it is left out
 #   connect_port: [optional] Android: the remote debug port of STF (adb connect), the second port of min_port-max_port
 #     by default; out of the range it is published too. Unique on the host, and among the hosts for the adb relay of
 #     mcloud (README.md#device-hosts-in-a-private-network). Not a port of MCloud on the same machine.
@@ -26,7 +29,8 @@
 #                 is host.docker.internal:5555 (5557, ... for the next ones), a container Android or Genymotion of the network
 #     ios-sim   - an iOS / tvOS simulator of the Mac, id is its UDID (xcrun simctl list devices): the connector
 #                 boots it and starts WebDriverAgent over ssh (Remote Login must be on), wda_port (and mjpeg_port,
-#                 wda_port + 1 by default) are its unique ports on the host, wda_file the simulator build of WDA
+#                 wda_port + 1 by default) are its unique ports on the host (from DEVICE_PORTS when they are
+#                 left out), wda_file the simulator build of WDA
 #                 (a .app folder or its .zip, WDA_SIMULATOR_FILE by default)
 #     proxy     - iOS: WebDriverAgent started by another tool and published on address (wda_port, mjpeg_port: 8100, 8101)
 #   address, wda_port and mjpeg_port: [optional] see connection

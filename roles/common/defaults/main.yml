@@ -151,3 +151,12 @@ SHARE_WDA_LOG: false
 # newest BACKUP_KEEP archives are kept
 BACKUP_AGE_RECIPIENTS: ""
 BACKUP_KEEP: 7
+
+# The ports of the devices (README.md#port-pool): '<first>-<last>', e.g. 7400-7999: a device without appium_port,
+# min_port and max_port (and adb_port of a USB Android device, wda_port of an iOS simulator on macOS) takes them from
+# this range, the ports of its last deploy (common_devices_file) are kept; empty: the ports are the settings of the devices
+DEVICE_PORTS: ""
+
+# the devices of zebrunner-farm rendered by the deploy (roles/common/templates/mcloud-devices.txt): the ports of the
+# last deploy of the devices
+common_devices_file: /usr/local/bin/mcloud-devices.txt
