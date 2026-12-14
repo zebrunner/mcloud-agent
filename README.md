@@ -927,6 +927,7 @@ The `tests` folder covers zebrunner.sh, the ansible roles and templates, zebrunn
   > The linters of `tests/requirements-lint.txt` are installed into `.venv` automatically. On macOS install hadolint with `brew install hadolint`: the hadolint-py wheel for macOS is broken.
 
 - Run a part of the checks with `make lint`, `make test` or `make docker`, `make` lists the targets.
+- `make attest-macos` runs `make lint test` on a Mac for the pushed HEAD without a local change and sets its commit status `tests (macos-local)`: CI then skips the macOS runner, which GitHub often does not give in time (the jobs `macos-gate` and `macos`, the verdict the release needs; README.md#the-macos-tests of mcloud-conventions). It needs `gh` logged in as an attester; the macOS steps of CI beyond `make test` (the user of the simulators, the build of `usbmuxd_watch`) are not run.
 - `tests/golden/farm-linux.txt` and `tests/golden/farm-macos.txt` are the `docker` and `launchctl` calls and the output of `zebrunner-farm` for every kind of device (`tests/farm_golden_test.sh`): a change of the containers fails the test. After an intended change regenerate them and review their diff in the pull request:
 
   ```bash
