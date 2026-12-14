@@ -190,13 +190,14 @@ doctor_settings() {
     doctor_warn "STF_AUTH_TOKEN is not used: appium marks its device Unhealthy with the node token of this host" \
       "remove STF_AUTH_TOKEN from ${DOCTOR_VARS} and delete its access token in STF (Settings, Keys)"
   fi
-  # the checks of the deploy (roles/common/files/devices.py): the number of the devices or their problems
+  # the checks of the deploy (roles/common/files/devices.py): the number of the devices or their problems, the ports of
+  # DEVICE_PORTS assigned as the deploy assigns them
   local count
   local farm_os=linux
   [[ "$DOCTOR_ROLE" == "mac-devices" ]] && farm_os=macos
   if [[ ! -f "$DOCTOR_DEVICE_LIST" ]]; then
     doctor_fail "${DOCTOR_DEVICE_LIST} does not exist" "./zebrunner.sh setup"
-  elif ! count="$("$python" roles/common/files/devices.py file "$farm_os" "$DOCTOR_DEVICE_LIST" 2>&1)"; then
+  elif ! count="$("$python" roles/common/files/devices.py file "$farm_os" "$DOCTOR_DEVICE_LIST" "$(setting DEVICE_PORTS)" "$DOCTOR_DEVICES" 2>&1)"; then
     local problem
     while IFS= read -r problem; do
       doctor_fail "$problem" "fix the devices of ${DOCTOR_DEVICE_LIST} (README.md#run-ansible-playbook)"
