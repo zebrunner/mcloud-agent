@@ -3,7 +3,12 @@
 
   devices.py dedup <linux|macos>          the ids and the names of the devices of stdin (JSON) are unique
   devices.py validate <linux|macos>       the settings, the host ports and the connections of the devices of stdin
-  devices.py file <linux|macos> <file>    both checks of the devices: of the YAML file, prints their number
+  devices.py ports <linux|macos> <DEVICE_PORTS> <deployed devices file>
+                                          the devices of stdin with the ports missing in their settings taken from
+                                          DEVICE_PORTS (README.md#port-pool), as JSON: {"devices": [...],
+                                          "messages": [...]}
+  devices.py file <linux|macos> <file> [<DEVICE_PORTS> <deployed devices file>]
+                                          both checks of the devices: of the YAML file, prints their number
 
 The checks print their result: a success line, or the problems of the first failed group of checks with exit code 1.
 The roles run them with the python of ansible (the devices as JSON on stdin), doctor with a python with PyYAML.
@@ -25,6 +30,10 @@ VALUE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 # STF of Android takes the ports of a device from min_port-max_port in a group of 4 (lib/units/provider of stf),
 # without the fixed connect_port (lib/util/zebrunner-connect-port.ts of stf)
 STF_PORTS = 4
+# the ports of DEVICE_PORTS for a device: appium_port, then min_port-max_port with the screen, connect_port (the
+# second one by default) and the STF_PORTS of Android
+POOL_BLOCK = 2 + STF_PORTS
+STF_KEYS = ("appium_port", "min_port", "max_port")
 
 
 class DevicesError(Exception):
@@ -102,7 +111,8 @@ def settings_problems(devices, farm_os):
             problems.append(
                 f"Invalid settings of device '{label(device)}': id, name, os (android or ios), appium_port, min_port "
                 f"and max_port are obligatory{obligatory}; ports are 1-65535 and min_port is not greater than "
-                "max_port; connect_port is of an Android device only, 1024-65535."
+                "max_port; connect_port is of an Android device only, 1024-65535. DEVICE_PORTS of "
+                "config/settings.yml assigns the ports left out (README.md#port-pool)."
             )
             continue
         values = {"id": device_id(device), "name": device_name(device), "location": text(device, "location")}
@@ -191,7 +201,8 @@ def connection_problems(devices, farm_os):
             reason = (
                 "usb, wireless, android-sim (an Android emulator started outside the farm, address is its adb "
                 "address), ios-sim (an iOS simulator of the host, needs wda_port: the unique port of its "
-                "WebDriverAgent on the host) or proxy (iOS, needs address where its WebDriverAgent is published)."
+                "WebDriverAgent on the host, or DEVICE_PORTS) or proxy (iOS, needs address where its WebDriverAgent "
+                "is published)."
             )
         if not valid:
             problems.append(f"Invalid connection '{kind}' of device '{device['name']}': {reason}")
@@ -232,6 +243,154 @@ def validate(devices, farm_os):
     return []
 
 
+def pool_of(value):
+    """The ports of DEVICE_PORTS ('<first>-<last>'), None when empty: the ports are the settings of the devices."""
+    setting = "" if value is None else str(value).strip()
+    if not setting:
+        return None
+    match = re.fullmatch(r"([0-9]+)\s*-\s*([0-9]+)", setting)
+    if not match or not 1024 <= int(match[1]) <= int(match[2]) < 65536:
+        raise DevicesError(
+            f"DEVICE_PORTS '{setting}' of config/settings.yml is not a range of ports <first>-<last> in 1024-65535, "
+            "e.g. 7400-7999 (README.md#port-pool)."
+        )
+    return range(int(match[1]), int(match[2]) + 1)
+
+
+def load_deployed(path):
+    """The fields of the devices of the last deploy (mcloud-devices.txt) by their id, none before the first one."""
+    try:
+        with open(path, encoding="utf-8") as file:
+            lines = file.read().splitlines()
+    except OSError:
+        return {}
+    deployed = {}
+    for line in lines:
+        if line.startswith("#") or "=" not in line:
+            continue
+        fields = dict(part.split("=", 1) for part in line.split("|") if "=" in part)
+        if fields.get("id"):
+            deployed[fields["id"]] = fields
+    return deployed
+
+
+def held_ports(device, farm_os):
+    """The host ports the settings of the device take: the pool never gives them to another device."""
+    ports = [to_int(device.get(key)) for key in ("appium_port", "connect_port") if key in device]
+    if "min_port" in device and "max_port" in device:
+        ports += range(to_int(device["min_port"]), to_int(device["max_port"]) + 1)
+    if farm_os == "macos" and "adb_port" in device:
+        ports.append(to_int(device["adb_port"]))
+    if farm_os == "macos" and connection(device) == "ios-sim" and "wda_port" in device:
+        wda_port = to_int(device["wda_port"])
+        ports += [wda_port, to_int(device.get("mjpeg_port", wda_port + 1))]
+    return [port for port in ports if port > 0]
+
+
+def missing_groups(device, farm_os):
+    """The ports the settings of the device leave out: (keys, number of consecutive ports) of each group."""
+    groups = []
+    if not any(key in device for key in STF_KEYS):
+        groups.append((STF_KEYS, POOL_BLOCK))
+    if (
+        farm_os == "macos"
+        and device.get("os") == "android"
+        and connection(device) == "usb"
+        and "adb_port" not in device
+    ):
+        groups.append((("adb_port",), 1))
+    if farm_os == "macos" and connection(device) == "ios-sim" and "wda_port" not in device:
+        keys = ("wda_port",) if "mjpeg_port" in device else ("wda_port", "mjpeg_port")
+        groups.append((keys, len(keys)))
+    return groups
+
+
+def group_values(keys, first):
+    """The settings of a group of ports from its first port."""
+    if keys == STF_KEYS:
+        return {"appium_port": first, "min_port": first + 1, "max_port": first + POOL_BLOCK - 1}
+    return {key: first + index for index, key in enumerate(keys)}
+
+
+def group_ports(keys, values):
+    """The host ports of the settings of a group."""
+    if keys == STF_KEYS:
+        return [values["appium_port"]] + list(range(values["min_port"], values["max_port"] + 1))
+    return list(values.values())
+
+
+def deployed_values(keys, fields):
+    """The settings of a group of the last deploy of the device, None when it had not all of them."""
+    values = {key: to_int(fields.get(key)) for key in keys}
+    if keys == ("wda_port", "mjpeg_port") and values["wda_port"] > 0 and values["mjpeg_port"] == 0:
+        values["mjpeg_port"] = values["wda_port"] + 1
+    if any(value <= 0 for value in values.values()):
+        return None
+    if keys == STF_KEYS and values["min_port"] > values["max_port"]:
+        return None
+    return values
+
+
+def free_first(pool, used, size, from_end):
+    """The first port of the first free consecutive ports of the pool (the last ones from_end), None without them."""
+    starts = range(pool.start, pool.stop - size + 1)
+    for first in reversed(starts) if from_end else starts:
+        if not any(port in used for port in range(first, first + size)):
+            return first
+    return None
+
+
+def describe(values):
+    if "appium_port" in values:
+        return f"appium_port {values['appium_port']}, min_port-max_port {values['min_port']}-{values['max_port']}"
+    return ", ".join(f"{key} {value}" for key, value in values.items())
+
+
+def assign_ports(devices, farm_os, pool, deployed):
+    """The devices with the ports their settings leave out taken from the pool, and the messages of the new ports.
+
+    A device keeps the ports of its last deploy (the running containers have them) while they are in the pool and no
+    other device takes them; the other ones take the first free consecutive ports, adb_port and wda_port the last ones,
+    so the blocks of appium_port and min_port-max_port stay together."""
+    if pool is None:
+        return devices, []
+    devices = [dict(device) for device in devices]
+    used = {port for device in devices for port in held_ports(device, farm_os)}
+    pending = []
+    for device in devices:
+        fields = deployed.get(device_id(device), {})
+        for keys, size in missing_groups(device, farm_os):
+            values = deployed_values(keys, fields)
+            ports = group_ports(keys, values) if values else []
+            # connect_port of the settings may be one of min_port-max_port of its device
+            own = {to_int(device["connect_port"])} if keys == STF_KEYS and "connect_port" in device else set()
+            if ports and all(port in pool and (port not in used or port in own) for port in ports):
+                device.update(values)
+                used.update(ports)
+            else:
+                pending.append((device, keys, size, values))
+    messages = []
+    for device, keys, size, before in pending:
+        first = free_first(pool, used, size, from_end=keys != STF_KEYS)
+        if first is None:
+            raise DevicesError(
+                f"DEVICE_PORTS {pool.start}-{pool.stop - 1} of config/settings.yml has no {size} free consecutive "
+                f"ports for device '{label(device)}': a larger range, or the ports in config/devices.yml "
+                "(README.md#port-pool)."
+            )
+        values = group_values(keys, first)
+        device.update(values)
+        used.update(range(first, first + size))
+        if before:
+            messages.append(
+                f"The ports of device '{label(device)}' changed from {describe(before)} to {describe(values)}: its "
+                f"running containers keep the earlier ones until zebrunner-farm restart {device_name(device)}."
+            )
+        else:
+            messages.append(f"Device '{label(device)}' takes {describe(values)} of DEVICE_PORTS.")
+    return devices, messages
+
+
 def devices_of(data):
     if data is None:
         return []
@@ -267,9 +426,18 @@ def main(args):
             problems, success = dedup(devices), "All device IDs and names are unique."
         else:
             problems, success = validate(devices, farm_os), f"The settings of the {len(devices)} devices are valid."
-    elif command == "file" and len(args) == 3:
+    elif command == "ports" and len(args) == 4:
+        devices, messages = assign_ports(
+            devices_of(json.load(sys.stdin)), farm_os, pool_of(args[2]), load_deployed(args[3])
+        )
+        print(json.dumps({"devices": devices, "messages": messages}))
+        return 0
+    elif command == "file" and len(args) in (3, 5):
         devices = load_file(args[2])
-        problems, success = dedup(devices) or validate(devices, farm_os), str(len(devices))
+        problems = dedup(devices)
+        if not problems and len(args) == 5:
+            devices = assign_ports(devices, farm_os, pool_of(args[3]), load_deployed(args[4]))[0]
+        problems, success = problems or validate(devices, farm_os), str(len(devices))
     else:
         print(__doc__, file=sys.stderr)
         return 2

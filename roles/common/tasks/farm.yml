@@ -130,7 +130,7 @@
 - name: Copy devices details file
   ansible.builtin.template:
     src: mcloud-devices.txt
-    dest: /usr/local/bin/mcloud-devices.txt
+    dest: "{{ common_devices_file }}"
     mode: "0644"
     owner: root
     group: "{{ 'wheel' if common_farm_os == 'macos' else 'root' }}"

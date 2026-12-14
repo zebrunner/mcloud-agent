@@ -43,6 +43,45 @@
     success_msg: "{{ common_dedup.stdout }}"
   tags: [devices, precheck, dedup]
 
+# the ports the settings of the devices leave out from DEVICE_PORTS (README.md#port-pool), the ones of the last deploy
+# (common_devices_file) kept: common_devices is the devices of the templates and of the checks. Tagged always: no
+# template of the devices is rendered without their ports
+- name: Assign the ports of the devices from DEVICE_PORTS
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_playbook_python }}"
+      - "{{ role_path }}/files/devices.py"
+      - ports
+      - "{{ common_os }}"
+      - "{{ DEVICE_PORTS | default('', true) | string | trim }}"
+      - "{{ common_devices_file }}"
+    stdin: "{{ devices | default([], true) | to_json }}"
+  register: common_ports
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  delegate_to: localhost
+  become: false
+  tags: [always]
+
+- name: Check the ports of DEVICE_PORTS
+  ansible.builtin.assert:
+    that: common_ports.rc == 0
+    fail_msg: "{{ common_ports.stdout }}{{ common_ports.stderr }}"
+    quiet: true
+  tags: [always]
+
+- name: Set the devices with their ports
+  ansible.builtin.set_fact:
+    common_devices: "{{ (common_ports.stdout | from_json).devices }}"
+  tags: [always]
+
+- name: Show the ports taken from DEVICE_PORTS
+  ansible.builtin.debug:
+    msg: "{{ (common_ports.stdout | from_json).messages }}"
+  when: (common_ports.stdout | from_json).messages | length > 0
+  tags: [always]
+
 # the connection to MCloud of `./zebrunner.sh join` (README.md#node-enrollment): the token of this host, the CURVE keys
 # of ZeroMQ and the endpoints of MCloud
 - name: Check the settings of the node enrollment
@@ -192,7 +231,7 @@
 - name: Validate the settings of the devices
   ansible.builtin.command:
     argv: ["{{ ansible_playbook_python }}", "{{ role_path }}/files/devices.py", validate, "{{ common_os }}"]
-    stdin: "{{ devices | to_json }}"
+    stdin: "{{ common_devices | to_json }}"
   register: common_validate
   changed_when: false
   failed_when: false

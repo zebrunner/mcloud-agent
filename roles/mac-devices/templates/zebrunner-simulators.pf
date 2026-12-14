@@ -12,7 +12,7 @@
 {% set mac_devices_fw_ports = [USBMUXD_SOCKET_ADDRESS | string | regex_replace('^.*:', '') | int,
                                ADB_SERVER_SOCKET_ADDRESS | string | regex_replace('^.*:', '') | int] %}
 {% set mac_devices_fw_ranges = [] %}
-{% for device in devices %}
+{% for device in common_devices | default(devices) %}
 {%   for key in ['appium_port', 'adb_port', 'connect_port', 'wda_port', 'mjpeg_port'] %}
 {%     if device[key] is defined and device[key] | string | trim is regex('^[0-9]+$') %}
 {%       set _ = mac_devices_fw_ports.append(device[key] | string | trim | int) %}

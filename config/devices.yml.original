@@ -7,6 +7,8 @@
 #   id, name and location: letters, digits, '_', '.' and '-', the first one a letter or a digit (the spaces of a name become '_');
 #     they are the names of the containers, a wireless Android device at ip:port has the address in address
 #   appium_port: unique port value for sharing appium services from the container to outside selenium hub
+#   appium_port, min_port and max_port: [optional] with DEVICE_PORTS of config/settings.yml: a device without all three
+#     takes them from that range and keeps them on the next deploys (README.md#port-pool)
 #   connect_port: [optional] Android: the remote debug port of STF (adb connect), the second port of min_port-max_port
 #     by default; out of the range it is published too. Unique on the host, and among the hosts for the adb relay of
 #     mcloud (README.md#device-hosts-in-a-private-network). Not a port of MCloud on the same machine.
