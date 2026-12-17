@@ -79,9 +79,9 @@ remove_pf_conf_block() {
   local tmp="${PF_CONF}.zebrunner-$$"
   awk -v begin="$BEGIN_MARK" -v end="$END_MARK" '$0 == begin { skip = 1 } !skip { print } $0 == end { skip = 0 }' \
     "$PF_CONF" > "$tmp" || {
-    rm -f "$tmp"
-    return 1
-  }
+      rm -f "$tmp"
+      return 1
+    }
   write_pf_conf "$tmp" && log "${PF_CONF} does not evaluate the anchor ${ANCHOR} any more"
 }
 
