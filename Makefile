@@ -37,5 +37,5 @@ docker: ## the linters and all tests in the Linux image of tests/Dockerfile (Lin
 	docker build --quiet --tag mcloud-agent-tests tests
 	docker run --rm --volume "$(CURDIR)":/repo:ro mcloud-agent-tests bash -c '/repo/tests/lint.sh && /repo/tests/run_all.sh'
 
-attest-macos: ## the macOS tests of CI on this Mac for the pushed HEAD (make lint test), then the commit status tests (macos-local) for CI
+attest-macos: ## the macOS tests of CI on this Mac (make lint test) of the pushed HEAD, PR=<number> or REF=<ref>, then the commit status tests (macos-local) for CI
 	tests/attest-macos.sh
