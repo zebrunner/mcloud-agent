@@ -13,9 +13,9 @@ render() {
   local output
   output="$(ansible localhost --connection local --module-name template --args "src=${src} dest=${dest}" \
     --extra-vars "agent_dir=${REPO}" "$@" 2>&1)" || {
-    echo "$output"
-    return 1
-  }
+      echo "$output"
+      return 1
+    }
 }
 
 # the zebrunner-farm script of both OS, its settings are the env file of ZEBRUNNER_FARM_ENV; used by the tests sourcing
