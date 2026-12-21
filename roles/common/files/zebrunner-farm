@@ -311,9 +311,26 @@ create_containers() {
   # the others: the docker host, an emulator container, the containers of other devices on a shared network
   local peer_args=()
   local peer_cap_args=()
+  local stf_alias_args=()
+  local appium_alias_args=()
   if [[ "${CONNECTOR_PEER_FILTER:-true}" == "true" ]]; then
     peer_cap_args=(--cap-add=NET_ADMIN)
-    peer_args=(-e CONNECTOR_PEERS="${dev_container}-stf,${dev_container}-appium")
+    # the connector resolves its peers by their names on the network of the device, and the embedded DNS of docker
+    # resolves no name of more than 63 characters (a DNS label): the peers have the aliases stf and appium on the
+    # network of the device; on a shared network (DEVICE_NETWORK_ISOLATION=false) the names of their containers, or
+    # unique aliases of the hash of the name when these do not fit (device-<name>-<id>-appium)
+    local peer_prefix=""
+    if [[ "${DEVICE_NETWORK_ISOLATION:-true}" != "true" ]]; then
+      peer_prefix="${dev_container}-"
+      if ((${#peer_prefix} + 6 > 63)); then
+        peer_prefix="device-$(printf '%s' "$dev_container" | cksum | cut -d ' ' -f 1)-"
+      fi
+    fi
+    if [[ "$peer_prefix" != "${dev_container}-" ]]; then
+      stf_alias_args=(--network-alias "${peer_prefix}stf")
+      appium_alias_args=(--network-alias "${peer_prefix}appium")
+    fi
+    peer_args=(-e CONNECTOR_PEERS="${peer_prefix}stf,${peer_prefix}appium")
   fi
   # 'allow_reboot': the connector reboots the device when only a reboot helps (ALLOW_REBOOT, once per its
   # REBOOT_INTERVAL): iOS: WDA can't start because testmanagerd does not answer; Android: no free app UIDs
@@ -615,6 +632,7 @@ create_containers() {
     --log-opt max-size=256m \
     --log-opt max-file=2 \
     --net="$dev_network" \
+    "${stf_alias_args[@]+"${stf_alias_args[@]}"}" \
     "${stf_head_args[@]}" \
     -e PLATFORM_NAME="$dev_platform_name" \
     -e STF_PROVIDER_DEVICE_NAME="$dev_device_name" \
@@ -665,6 +683,7 @@ create_containers() {
     --log-opt max-size=256m \
     --log-opt max-file=2 \
     --net="$dev_network" \
+    "${appium_alias_args[@]+"${appium_alias_args[@]}"}" \
     --restart "on-failure:${RESTARTS_LIMIT}" \
     "${appium_head_args[@]}" \
     -v appium-storage-volume:/opt/appium-storage \
