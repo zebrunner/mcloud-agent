@@ -495,6 +495,11 @@ render_settings() {
 cp "${WORK}/devices.txt" "${WORK}/devices.txt.orig"
 echo "id=dummy1|os=android|name=Dummy|location=loc|appium_port=7491|adb_port=7492|min_port=7495|max_port=7500|connection=android-sim|wda_file=/dev/null|wda_bundleid=x|address=mcloud-dummy:15555|wda_port=|mjpeg_port=|connect_port=" \
   >> "${WORK}/devices.txt"
+# device-<name>-<id>-appium is 69 characters, more than a DNS label
+LONG_NAME="iPhone_13_Pro_Max_ExampleTeam"
+LONG_DEVICE="device-${LONG_NAME}-00008110-000A1B2C3D4E0001"
+echo "id=00008110-000A1B2C3D4E0001|os=ios|name=${LONG_NAME}|location=loc|appium_port=7501|adb_port=7502|min_port=7505|max_port=7510|connection=wireless|wda_file=/dev/null|wda_bundleid=x|address=192.168.1.70|wda_port=|mjpeg_port=|connect_port=" \
+  >> "${WORK}/devices.txt"
 network="device-WiFi-192.168.1.50"
 for role in devices mac-devices; do
   setup_case
@@ -507,6 +512,14 @@ for role in devices mac-devices; do
       "$(run_args "${network}-${container}")"
   done
   check_not_contains "${role}: no shared network" "infra" "$(calls docker)"
+  setup_case
+  farm "$role" start "$LONG_NAME" > /dev/null
+  check_contains "${role}: a name longer than a DNS label: the connector reaches its peers by their aliases" \
+    "|-e|CONNECTOR_PEERS=stf,appium|" "$(run_args "${LONG_DEVICE}-connector")"
+  for container in stf appium; do
+    check_contains "${role}: a name longer than a DNS label: ${container} has its alias" \
+      "|--net=${LONG_DEVICE}|--network-alias|${container}|" "$(run_args "${LONG_DEVICE}-${container}")"
+  done
   setup_case
   farm "$role" start WiFi > /dev/null
   check_not_contains "${role}: an existing network is kept" "network|create" "$(calls docker)"
@@ -533,6 +546,27 @@ for role in devices mac-devices; do
   check_contains "${role}: DEVICE_NETWORK_ISOLATION=false: the shared network is created" "network|create|infra" "$(calls docker)"
   check_contains "${role}: DEVICE_NETWORK_ISOLATION=false: the containers share it" "|--net=infra|" \
     "$(run_args "${network}-connector")"
+  check_contains "${role}: DEVICE_NETWORK_ISOLATION=false: the connector reaches its peers by their names" \
+    "|-e|CONNECTOR_PEERS=${network}-stf,${network}-appium|" "$(run_args "${network}-connector")"
+  check_not_contains "${role}: DEVICE_NETWORK_ISOLATION=false: no alias on the shared network" "--network-alias" \
+    "$(calls docker)"
+  # a name of more than 63 characters (a DNS label) the embedded DNS of docker does not resolve
+  setup_case
+  farm "$role" start "$LONG_NAME" > /dev/null
+  peers="$(run_args "${LONG_DEVICE}-connector" | grep -o 'CONNECTOR_PEERS=[^|]*' | cut -d = -f 2)"
+  prefix=""
+  [[ "$peers" =~ ^(device-[0-9]+-)stf,device-[0-9]+-appium$ ]] && prefix="${BASH_REMATCH[1]}"
+  check "${role}: DEVICE_NETWORK_ISOLATION=false: a long name: the peers are device-<hash>-stf and -appium" "yes" \
+    "$([[ -n "$prefix" ]] && echo yes)"
+  check "${role}: DEVICE_NETWORK_ISOLATION=false: a long name: unique short aliases of the peers" \
+    "${prefix}stf,${prefix}appium" "$peers"
+  for container in stf appium; do
+    alias="${prefix}${container}"
+    check_contains "${role}: DEVICE_NETWORK_ISOLATION=false: a long name: ${container} has the alias of the peer" \
+      "|--net=infra|--network-alias|${alias}|" "$(run_args "${LONG_DEVICE}-${container}")"
+    check "${role}: DEVICE_NETWORK_ISOLATION=false: a long name: the alias of ${container} is a DNS label" "OK" \
+      "$([[ ${#alias} -le 63 ]] && echo OK)"
+  done
   setup_case
   farm "$role" down WiFi > /dev/null
   check_not_contains "${role}: DEVICE_NETWORK_ISOLATION=false: down keeps the shared network" "network|rm" "$(calls docker)"
@@ -597,7 +631,11 @@ for role in devices mac-devices; do
   farm "$role" start WiFi iPhoneWiFi > /dev/null
   for device in WiFi-192.168.1.50 iPhoneWiFi-bbbb2222; do
     check_contains "${role}: ${device%%-*}: only the stf and appium of the device reach its connector" \
-      "|-e|CONNECTOR_PEERS=device-${device}-stf,device-${device}-appium|" "$(run_args "device-${device}-connector")"
+      "|-e|CONNECTOR_PEERS=stf,appium|" "$(run_args "device-${device}-connector")"
+    for container in stf appium; do
+      check_contains "${role}: ${device%%-*}: ${container} has its alias on the network of the device" \
+        "|--net=device-${device}|--network-alias|${container}|" "$(run_args "device-${device}-${container}")"
+    done
     check "${role}: ${device%%-*}: the connector has NET_ADMIN once" "1" \
       "$(run_args "device-${device}-connector" | grep -o -- '--cap-add=NET_ADMIN' | wc -l | tr -d ' ')"
     for container in stf appium; do
