@@ -2,8 +2,24 @@
 # Runs all *_test.sh scripts; tests for another OS or without their tools skip themselves.
 # TEST_JOBS scripts run at once, the number of CPUs by default: the output of a script is kept until it ends, then printed
 # whole in the order of the names (the bigger scripts, usually the longer ones, start first); TEST_JOBS=1 runs them one
-# after another with their output as it comes.
+# after another with their output as it comes. The scripts of `serial` change the state of the whole machine: they run
+# alone, one after another, after the others.
 cd "$(dirname "$0")" || exit 1
+
+# the scripts that must not share the machine, each with its reason
+serial=(
+  # creates a macOS user, turns pf on, loads a launch daemon, listens on fixed ports and boots a simulator (short sleeps)
+  simulator_user_test.sh
+)
+
+# is_serial <script>: whether the script runs alone
+is_serial() {
+  local test
+  for test in "${serial[@]}"; do
+    [[ "$test" == "$1" ]] && return 0
+  done
+  return 1
+}
 
 # cpus: the number of CPUs this process may use
 cpus() {
@@ -52,14 +68,22 @@ else
   # the scripts in the background ignore Ctrl-C (no job control): the runner stops them
   trap 'stop_running; rm -rf "$out"' EXIT
   trap 'exit 130' INT TERM
-  # the indexes of the tests in the order of their starts, the biggest scripts first (ls -S); the names have no spaces
+  # the indexes of the tests in the order of their starts, the biggest scripts first (ls -S), the serial ones last; the
+  # names have no spaces
   order=()
+  serial_order=()
   # shellcheck disable=SC2045
   for test in $(ls -S "${tests[@]}"); do
     for i in "${!tests[@]}"; do
-      [[ "${tests[i]}" == "$test" ]] && order+=("$i")
+      [[ "${tests[i]}" == "$test" ]] || continue
+      if is_serial "$test"; then
+        serial_order+=("$i")
+      else
+        order+=("$i")
+      fi
     done
   done
+  order+=("${serial_order[@]}")
   pids=()
   starts=()
   seconds=()
@@ -80,11 +104,14 @@ else
     done
     while [[ "$running" -lt "$jobs" && "$next" -lt "${#tests[@]}" ]]; do
       i="${order[next]}"
+      # a serial script starts when the others ended, nothing starts beside it
+      ! is_serial "${tests[i]}" || [[ "$running" -eq 0 ]] || break
       /bin/bash "${tests[i]}" > "${out}/${tests[i]}.log" 2>&1 &
       pids[i]=$!
       starts[i]="$SECONDS"
       next=$((next + 1))
       running=$((running + 1))
+      ! is_serial "${tests[i]}" || break
     done
     while [[ "$printed" -lt "${#tests[@]}" && -n "${statuses[printed]}" ]]; do
       echo "===== ${tests[printed]} (${seconds[printed]} s)"
