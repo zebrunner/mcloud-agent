@@ -81,7 +81,7 @@ if command -v ansible > /dev/null 2>&1; then
   render_farm_env() {
     render "${AGENT}/roles/common/templates/zebrunner-farm.env" "${WORK}/farm.env" --extra-vars common_farm_os=linux \
       --extra-vars "@${AGENT}/roles/common/defaults/main.yml" --extra-vars "@${AGENT}/roles/devices/defaults/main.yml" \
-      --extra-vars "@${AGENT}/versions.yml" --extra-vars "@${vars}" "$@"
+      --extra-vars "@${AGENT}/versions.yml" --extra-vars "common_farm_env_dir=${WORK}/farm-env" --extra-vars "@${vars}" "$@"
   }
   cp "$FARM_SCRIPT" "${WORK}/farm"
   render_farm_env --extra-vars "STF_PROVIDER_HOST=1.2.3.4" || exit 1
@@ -101,6 +101,24 @@ if command -v ansible > /dev/null 2>&1; then
   chmod 644 "${WORK}/farm.env"
   output="$(doctor_run)"
   check_contains "a deployment with the settings" "zebrunner-farm is deployed with the current settings" "$output"
+  check_contains "a deployment without the variables of the containers is reported" \
+    "warn the variables of the containers are not deployed (${WORK}/farm-env)" "$output"
+  # the env files of the containers of the deploy (README.md#container-variables)
+  mkdir -p "${WORK}/farm-env"
+  "$YAML_PYTHON" -c 'import json, os, sys, yaml
+sys.path.insert(0, os.path.join(sys.argv[1], "roles/common/files"))
+import container_env
+settings = yaml.safe_load(open(os.path.join(sys.argv[1], "roles/common/defaults/main.yml")))
+settings.update(yaml.safe_load(open(os.path.join(sys.argv[1], "config/settings.yml"))))
+devices = yaml.safe_load(open(os.path.join(sys.argv[1], "config/devices.yml")))["devices"]
+for name, text in container_env.render(settings, devices).items():
+    open(os.path.join(sys.argv[2], name), "w").write(text)' "$AGENT" "${WORK}/farm-env"
+  check_contains "a deployment with the variables of the containers" \
+    "ok   zebrunner-farm is deployed with the current variables of the containers (${WORK}/farm-env)" "$(doctor_run)"
+  echo "LOG_LEVEL=debug" >> "${WORK}/farm-env/appium.env"
+  check_contains "a deployment with other variables of the containers is reported" \
+    "warn zebrunner-farm is deployed with other variables of the containers: appium.env" "$(doctor_run)"
+  rm -rf "${WORK}/farm-env"
   check_contains "readable settings of zebrunner-farm are reported" \
     "the settings of zebrunner-farm have the secrets of the host and are readable by every user (mode 644)" "$output"
   chmod 600 "${WORK}/farm.env"

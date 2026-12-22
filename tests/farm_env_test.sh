@@ -1,6 +1,6 @@
 #!/bin/bash
-# zebrunner-farm of both roles (tests/farm_lib.sh): the environment of the containers, the recordings, the secrets and
-# the handling of the macOS device listener.
+# zebrunner-farm of both roles (tests/farm_lib.sh): the environment of the containers, the recordings, the secrets, the
+# variables of the containers of the env files and the handling of the macOS device listener.
 source "$(dirname "$0")/lib.sh"
 # shellcheck source=farm_lib.sh
 source "${REPO}/tests/farm_lib.sh"
@@ -180,6 +180,56 @@ for role in devices mac-devices; do
     check_not_contains "${role}: the secret '${secret}' is no argument of a process" "$secret" "$(cat "${WORK}/calls.log")"
   done
 
+  render_farm "$role" "${WORK}/farm-${role}.env" || exit 1
+  sed -i.bak "s|^MCLOUD_DEVICES=.*|MCLOUD_DEVICES=${WORK}/devices.txt|" "${WORK}/farm-${role}.env"
+done
+
+section "the variables of the containers"
+# the env files of the deploy (README.md#container-variables): the farm one of every container, the one of a device with
+# variables of its own; the last argument of docker run is the image
+render_container_env '{"STF_ENV": {"STF_PROVIDER_GROUP_TIMEOUT": "7200"},
+  "devices": [{"id": "192.168.1.50", "name": "WiFi", "os": "android", "env": {"appium": {"LOG_LEVEL": "debug"}}}]}' || exit 1
+env_dir="${WORK}/container-env"
+for role in devices mac-devices; do
+  render_farm "$role" "${WORK}/farm-${role}.env" --extra-vars "S3_BUCKET=bucket" || exit 1
+  sed -i.bak "s|^MCLOUD_DEVICES=.*|MCLOUD_DEVICES=${WORK}/devices.txt|" "${WORK}/farm-${role}.env"
+  setup_case
+  farm "$role" start WiFi AppleTV > /dev/null
+  for container in connector:android-connector stf:stf uploader:uploader; do
+    check_contains "${role}: the ${container%%:*} of an Android device takes the variables of the farm after the options of zebrunner-farm" \
+      "|--env-file|${env_dir}/${container#*:}.env|public.ecr.aws/" "$(run_args "device-WiFi-192.168.1.50-${container%%:*}")"
+  done
+  check_contains "${role}: appium of the device takes its own variables" \
+    "|--env-file|${env_dir}/device-WiFi-192.168.1.50-appium.env|public.ecr.aws/" "$(run_args device-WiFi-192.168.1.50-appium)"
+  check_contains "${role}: the connector of an iOS device takes the variables of the iOS connector" \
+    "|--env-file|${env_dir}/ios-connector.env|public.ecr.aws/" "$(run_args device-AppleTV-aaaa1111-connector)"
+  check_contains "${role}: appium of another device takes the variables of the farm" \
+    "|--env-file|${env_dir}/appium.env|public.ecr.aws/" "$(run_args device-AppleTV-aaaa1111-appium)"
+  check "${role}: one env file per container" "1" "$(run_args device-AppleTV-aaaa1111-stf | grep -o -- '--env-file' | wc -l | tr -d ' ')"
+  setup_case
+  output="$(farm "$role" restart WiFi --dry-run)"
+  check_contains "${role}: --dry-run shows the env file of a container it would create" \
+    "--env-file ${env_dir}/device-WiFi-192.168.1.50-appium.env" "$output"
+  check_contains "${role}: --dry-run shows a variable of the device" "device   LOG_LEVEL=debug" "$output"
+  check_contains "${role}: --dry-run shows a variable of the farm" "farm     STF_PROVIDER_GROUP_TIMEOUT=7200" "$output"
+  check_contains "${role}: --dry-run shows a default of the agent" "default  RECORDING_CARD=true" "$output"
+done
+render_container_env '{"UPLOADER_ENV": {"FINISH_TIMEOUT": 300}}' || exit 1
+setup_case
+echo "device-WiFi-192.168.1.50-uploader running" > "${WORK}/docker_ps"
+farm devices stop WiFi > /dev/null
+check_contains "stop waits for the uploads up to FINISH_TIMEOUT of the uploader" "stop|-t|310|device-WiFi-192.168.1.50-uploader" \
+  "$(calls docker)"
+rm -rf "$env_dir"
+setup_case
+farm devices start WiFi > /dev/null
+check_not_contains "the deploy of an earlier version: no env file" "--env-file" "$(calls docker)"
+setup_case
+echo "device-WiFi-192.168.1.50-uploader running" > "${WORK}/docker_ps"
+farm devices stop WiFi > /dev/null
+check_contains "stop waits for the uploads up to the FINISH_TIMEOUT of the image" "stop|-t|130|device-WiFi-192.168.1.50-uploader" \
+  "$(calls docker)"
+for role in devices mac-devices; do
   render_farm "$role" "${WORK}/farm-${role}.env" || exit 1
   sed -i.bak "s|^MCLOUD_DEVICES=.*|MCLOUD_DEVICES=${WORK}/devices.txt|" "${WORK}/farm-${role}.env"
 done

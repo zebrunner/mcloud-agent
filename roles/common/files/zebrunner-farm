@@ -897,15 +897,68 @@ container_state() {
   awk -v name="$1" '$1 == name { print ($2 == "" ? "exists" : $2); exit }' <<< "$CONTAINER_STATES"
 }
 
-# ensure_container <name suffix> <-d|-itd> <docker run arguments...>: the container of the device running: kept when it
-# runs, started when it exists, created otherwise; one line of what was done (--dry-run: what it would do), fails when
-# the container does not run. The secrets are the assignments before its call (`NAME=value ensure_container ... -e
-# NAME`), never the arguments
+# container_env_file <role>: the env file of the variables of the container of the role of the device of
+# get_device_fields (README.md#container-variables): the one of the device when it has variables of its own, else the
+# one of the farm (of the connector of its platform); fails without them (the deploy of an earlier version)
+container_env_file() {
+  local dir="${ZEBRUNNER_FARM_ENV_DIR:-/usr/local/etc/zebrunner-farm}"
+  local farm="$1"
+  [[ "$1" == "connector" ]] && farm="${dev_platform_name}-connector"
+  local file
+  for file in "${dir}/${dev_container}-${1}.env" "${dir}/${farm}.env"; do
+    if [[ -f "$file" ]]; then
+      echo "$file"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# container_env_value <role> <name>: the value of the variable in the env file of the container of the role, nothing
+# without it; the file is data, never sourced
+container_env_value() {
+  local file
+  file="$(container_env_file "$1")" || return 0
+  awk -v name="$2" 'index($0, name "=") == 1 { value = substr($0, length(name) + 2) } END { print value }' "$file" 2> /dev/null
+}
+
+# container_env_lines <env file>: --dry-run: the env file and its variables with their sources (default, farm, device),
+# a muted line each under the line of the container
+container_env_lines() {
+  ui_muted "      --env-file ${1}"
+  if [[ ! -r "$1" ]]; then
+    ui_muted "      not readable by $(id -un 2> /dev/null)"
+    return 0
+  fi
+  local line
+  local source=""
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    case "$line" in
+    "# source: "*) source="${line#"# source: "}" ;;
+    "#"* | "") ;;
+    *)
+      ui_muted "      $(ui_pad "$source" 9)${line}"
+      source=""
+      ;;
+    esac
+  done < "$1"
+}
+
+# ensure_container <name suffix> <-d|-itd> <docker run arguments...> <image>: the container of the device running: kept
+# when it runs, started when it exists, created otherwise with the env file of its variables after the options of
+# zebrunner-farm (docker gives -e the precedence anyway); one line of what was done (--dry-run: what it would do, the
+# variables of a new container), fails when the container does not run. The secrets are the assignments before its call
+# (`NAME=value ensure_container ... -e NAME`), never the arguments
 ensure_container() {
   local role="$1"
   local mode="$2"
   shift 2
   local name="${dev_container}-${role}"
+  local env_file=""
+  local env_args=()
+  if env_file="$(container_env_file "$role")"; then
+    env_args=(--env-file "$env_file")
+  fi
   case "$(container_state "$name")" in
   running)
     container_line info running "$name"
@@ -913,7 +966,9 @@ ensure_container() {
   "")
     if [[ -n "$DRY_RUN" ]]; then
       container_line info "would create" "$name"
-    elif docker_spin "creating  ${name}" docker run "$mode" --name "$name" "$@"; then
+      [[ -z "$env_file" ]] || container_env_lines "$env_file"
+    elif docker_spin "creating  ${name}" docker run "$mode" --name "$name" "${@:1:$(($# - 1))}" \
+      "${env_args[@]+"${env_args[@]}"}" "${@: -1}"; then
       container_line ok created "$name" "$(tail -n 1 <<< "$SPIN_OUTPUT" | cut -c 1-12)"
     else
       container_line fail "NOT created" "$name" "$(tail -n 1 <<< "$SPIN_OUTPUT")" \
@@ -943,11 +998,17 @@ ROLES=(connector stf appium uploader)
 STOP_ORDER=(appium uploader stf connector)
 
 # stop_timeout <role>: the seconds docker stop waits for the container before it kills it: appium stops ffmpeg of a
-# recording within 30 s, the uploader waits for the uploads up to its FINISH_TIMEOUT (120 s), STF disconnects the device
+# recording within 30 s, the uploader waits for the uploads up to its FINISH_TIMEOUT (120 s, UPLOADER_ENV), STF
+# disconnects the device
 stop_timeout() {
+  local finish
   case "$1" in
   appium) echo 40 ;;
-  uploader) echo 130 ;;
+  uploader)
+    finish="$(container_env_value uploader FINISH_TIMEOUT)"
+    [[ "$finish" =~ ^[0-9]+$ ]] || finish=120
+    echo $((finish + 10))
+    ;;
   stf) echo 30 ;;
   *) echo 10 ;;
   esac
@@ -2817,7 +2878,7 @@ farm_command_help() {
     case "$1" in
     start) ui_paragraph "Create the missing containers of the devices, start the stopped ones, keep the running ones. On Linux a USB device that is not plugged in is skipped (unless it is named exactly): udev starts it when it is connected." ;;
     stop) ui_paragraph "Stop and keep the containers of the devices: appium first (it finishes the recordings), then the uploader (it uploads them), STF and the connector." ;;
-    restart) ui_paragraph "Remove and create again the containers of the devices, e.g. with new settings or images: --batch (default) removes the containers of all the devices, then creates them; --rolling device by device, the other devices keep working." ;;
+    restart) ui_paragraph "Remove and create again the containers of the devices, e.g. with new settings, variables or images: --batch (default) removes the containers of all the devices, then creates them; --rolling device by device, the other devices keep working." ;;
     down) ui_paragraph "Stop and remove the containers of the devices and the volume of their logs." ;;
     esac
     farm_text "A group asks first at a terminal. The status is 1 when a device failed: the summary lists them and the command to retry."
@@ -2828,7 +2889,7 @@ farm_command_help() {
       ui_help_cmd "--batch" "" "All the devices removed, then created (default; --strategy batch)"
       ui_help_cmd "--rolling" "" "Device by device (--strategy rolling)"
     fi
-    ui_help_cmd "--dry-run" "" "What it would do for every device and container, nothing changed"
+    ui_help_cmd "--dry-run" "" "What it would do for every device and container (the variables of a new one), nothing changed"
     ui_help_cmd "--pick" "" "Pick the devices of the selection (all without one) with fzf first, then the question; Esc cancels"
     ui_help_group "Examples"
     ui_help_cmd "$1 android -x Pixel_8_Pro" "" "the Android devices but one"

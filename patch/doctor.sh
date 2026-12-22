@@ -387,6 +387,41 @@ doctor_deployment() {
   fi
 }
 
+# doctor_container_env: the variables of the containers (README.md#container-variables): the maps of the settings and
+# env of the devices checked as the deploy checks them (roles/common/files/container_env.py), their values with their
+# sources, and the env files zebrunner-farm runs with (ZEBRUNNER_FARM_ENV_DIR of its deployed settings)
+doctor_container_env() {
+  local python
+  local folder=""
+  local output
+  local status
+  local line
+  if [[ ! -f "$DOCTOR_DEVICE_LIST" ]] || ! python="$(yaml_python)"; then
+    return 0
+  fi
+  doctor_section "Container variables"
+  if [[ -r "$DOCTOR_FARM_ENV" ]]; then
+    folder="$(farm_setting ZEBRUNNER_FARM_ENV_DIR)"
+    [[ -n "$folder" ]] || doctor_warn "the deploy of an earlier version has no variables of the containers" \
+      "./zebrunner.sh ansible, then zebrunner-farm restart --rolling creates the containers with them"
+  fi
+  output="$("$python" roles/common/files/container_env.py file "$DOCTOR_DEVICE_LIST" "$folder" roles/common/defaults/main.yml \
+    "roles/${DOCTOR_ROLE}/defaults/main.yml" versions.yml "$DOCTOR_VARS" 2>&1)"
+  status=$?
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    if [[ "$status" -ne 0 ]]; then
+      doctor_fail "$line" "the map of ${DOCTOR_VARS} or env of the device in ${DOCTOR_DEVICE_LIST} without it (README.md#container-variables)"
+      continue
+    fi
+    case "$line" in
+    "ok "*) doctor_ok "${line#ok }" ;;
+    "warn "*) doctor_warn "${line#warn }" "./zebrunner.sh ansible, then zebrunner-farm restart --rolling creates the containers with them" ;;
+    *) doctor_info "${line#info }" ;;
+    esac
+  done <<< "$output"
+}
+
 # boot_stopped_devices: the names of the deployed devices nothing starts after a reboot without the autostart, separated
 # by ', ': udev starts the USB devices of Linux, the devices listener the iOS USB devices of macOS at the login
 boot_stopped_devices() {
@@ -1021,6 +1056,7 @@ doctor() {
   if doctor_settings; then
     doctor_enrollment
     doctor_deployment
+    doctor_container_env
     doctor_autostart
     doctor_wireguard
     doctor_network
