@@ -1,11 +1,16 @@
 ---
 version: 2
+# groups: all the version updates of an ecosystem in one pull request a week, so fewer CI runs and merges; the
+# security updates stay one pull request each
 updates:
   # actions/* and the other actions of .github/workflows
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
   # ansible and ruff of tests/requirements-lint.txt, the shared linters are updated in mcloud-conventions
   - package-ecosystem: pip
     directory: /tests
@@ -18,8 +23,14 @@ updates:
       - dependency-name: shellcheck-py
       - dependency-name: shfmt-py
       - dependency-name: yamllint
+    groups:
+      pip:
+        patterns: ["*"]
   # the base image of tests/Dockerfile, the Linux environment of the tests
   - package-ecosystem: docker
     directory: /tests
     schedule:
       interval: weekly
+    groups:
+      docker:
+        patterns: ["*"]
