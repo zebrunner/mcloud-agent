@@ -61,12 +61,14 @@ fi
 EOF
 chmod +x "${WORK}/bin/curl"
 # docker: records its calls, `ps` lists ${STUB_DIR}/docker_ps (`stop` makes a container exited there), the stdin of
-# `run -i` goes to ${STUB_DIR}/run_stdin.log and the copy of the files of /mdm to ${STUB_DIR}/mdm_files.log
+# `run -i` goes to ${STUB_DIR}/run_stdin.log and the copy of the files of /mdm to ${STUB_DIR}/mdm_files.log, `logs` shows
+# ${STUB_DIR}/docker_logs
 cat > "${WORK}/bin/docker" << 'EOF'
 #!/bin/bash
 (IFS='|'; echo "docker|$*") >> "${STUB_DIR}/calls.log"
 case "$1" in
   ps) cat "${STUB_DIR}/docker_ps" 2> /dev/null ;;
+  logs) cat "${STUB_DIR}/docker_logs" 2> /dev/null ;;
   stop)
     sed -i.bak "s|^${*: -1} running$|${*: -1} exited|" "${STUB_DIR}/docker_ps"
     ;;
@@ -139,7 +141,7 @@ setup_case() {
   : > "${WORK}/run_stdin.log"
   : > "${WORK}/curl_stdin.log"
   : > "${WORK}/mdm_files.log"
-  rm -f "${WORK}/curl_status" "${WORK}/curl_body" "${WORK}/run_statuses" "${WORK}/wifi.log" "${WORK}/old_mdm"
+  rm -f "${WORK}/curl_status" "${WORK}/curl_body" "${WORK}/run_statuses" "${WORK}/wifi.log" "${WORK}/old_mdm" "${WORK}/docker_logs"
   # lsusb and ioreg show the serial number of an iPhone without the dash of its udid
   printf '%s\n' R28M1384YQY 00008020000A1B2C3D4E002E 00008120001A2B3C4D5E6F01 > "${WORK}/usb"
 }
@@ -478,7 +480,10 @@ check_contains "the device is erased" "ios erase --force" "$script"
 check_contains "Activation Lock is checked first" "fm-activation-locked" "$script"
 check_contains "the supervision with the certificate of the identity" "--certfile=/mdm/supervision.der --orgname=\"\$ORG\"" "$script"
 check_contains "the organization" "ORG='Zebrunner MCloud'" "$script"
-check_contains "Developer Mode" "ios devmode enable --enable-post-restart" "$script"
+check_contains "Developer Mode with the requests of AMFI of the helper of the connector" "mcloud-ios devmode \"\$u\" arm" "$script"
+check_contains "Developer Mode with go-ios without them" "ios devmode enable --enable-post-restart" "$script"
+check_contains "the state of Developer Mode from lockdown, not the image mounter" \
+  "ios lockdown get DeveloperModeStatus --domain=com.apple.security.mac.amfi" "$script"
 check_contains "the enrollment is tried again while the Wi-Fi comes up" "MDM_PROFILE_TRIES='8'" "$script"
 check_contains "--skip-all before iOS 26, OSShowcase from iOS 26" 'skip="--skip-all"' "$script"
 check_contains "the files of the containers" "supervision.der" "$(cat "${WORK}/mdm_files.log")"
@@ -507,44 +512,222 @@ check_contains "--force erases a supervised device" "FORCE='1'" "$(
   mdm "$SUP" supervise iPhone_XR --yes --force > /dev/null
   cat "${WORK}/run_stdin.log"
 )"
+setup_case
+echo 12 > "${WORK}/run_statuses"
+output="$(mdm "$SUP" supervise iPhone_XR --yes)"
+check "Developer Mode stays off: supervise fails" "1" "$?"
+check_contains "the state of the device" "Developer Mode stays off: the device is supervised (erased when it was not), but not enrolled" "$output"
+check_contains "supervise again goes on without an erase" "fix ./zebrunner.sh mdm supervise iPhone_XR" "$output"
+check "no enrollment then" "" "$(calls curl | grep '/mdm/enroll')"
+setup_case
+printf '%s\n' "${IPHONE}-connector running" "${IPHONE15}-connector running" > "${WORK}/docker_ps"
+printf 'Failed running WDA: launchApp: could not get pid\n%.0s' 1 2 3 > "${WORK}/docker_logs"
+output="$(mdm "$SUP" supervise iPhone_XR --yes)"
+check "WebDriverAgent that cannot launch: the device is enrolled" "0" "$?"
+check_contains "WebDriverAgent cannot launch" "WebDriverAgent cannot launch on the device (launchApp: could not get pid)" "$output"
+check "the device restarts once" "1" "$(grep -c 'Restarting the device once' <<< "$output")"
+runs="$(calls docker | grep '^run|--rm|-i|')"
+check "three one-shot containers: the supervision, the enrollment, the restart" "3" "$(grep -c . <<< "$runs")"
+check_contains "the restart gets the USB bus and the pairing records" \
+  "|--device-cgroup-rule=c 189:* rmw|-v|/dev/bus/usb/001:/dev/bus/usb/001|-v|${IPHONE}-lockdown:/var/lib/lockdown|" "$(tail -n 1 <<< "$runs")"
+check_contains "the restart is ios reboot" 'step "restarting the device"' "$(cat "${WORK}/run_stdin.log")"
+check "the other iPhone of the bus stops for the restart too" "2" "$(grep -c 'The other iPhones of the USB bus /dev/bus/usb/001 stop meanwhile' <<< "$output")"
+check "the containers of the device are created again after the restart" "2" "$(calls docker | grep -c "^run|.*--name|${IPHONE}-connector|")"
+check_contains "then the step for a person" "WebDriverAgent cannot launch or the apps do not start" "$output"
+check_contains "supervise again restarts it" "fix ./zebrunner.sh mdm supervise iPhone_XR" "$output"
+setup_case
+printf 'Failed running WDA: launchApp: could not get pid\n' > "${WORK}/docker_logs"
+output="$(mdm "$SUP" supervise iPhone_XR --yes)"
+check_not_contains "one failure of WebDriverAgent is no reason for a restart" "Restarting the device" "$output"
+
+section "iOS supervise on the device"
+# the script of the one-shot connector with go-ios (ios), the helper of the connector (mcloud-ios) and the device as
+# stubs: the state of the device is files of ${DEV} (supervised, armed, devmode, down: off the bus once)
+DEV="${WORK}/device"
+DEV_UDID="00008110-000A1B2C3D4E0001"
+mkdir -p "${DEV}/bin"
+cat > "${DEV}/bin/ios" << 'EOF'
+#!/bin/bash
+echo "ios $*" >> "${DEV}/calls.log"
+case "$*" in
+  list*)
+    if [[ -f "${DEV}/down" ]]; then rm -f "${DEV}/down"; else echo "00008110-000A1B2C3D4E0001"; fi
+    ;;
+  info*) echo "{\"ProductVersion\":\"$(cat "${DEV}/version").1\",\"ActivationState\":\"Activated\"}" ;;
+  "prepare cloudconfig"*) [[ -f "${DEV}/supervised" ]] && echo '{"IsSupervised":true}' ;;
+  "prepare printskip"*) echo '["Accessibility","Appearance"]' ;;
+  prepare*) touch "${DEV}/supervised" ;;
+  "lockdown get DeveloperModeStatus"*) if [[ -f "${DEV}/devmode" ]]; then echo true; else echo false; fi ;;
+  # go-ios asks the image mounter, it answers false when it cannot
+  "devmode get"*) echo '{"DeveloperModeEnabled":false}' ;;
+  "devmode enable"*)
+    if [[ -f "${DEV}/mounter" ]]; then
+      touch "${DEV}/devmode" "${DEV}/down"
+      echo 'Successfully enabled developer mode on device, device will restart'
+    else
+      echo 'IsDevModeEnabled: failed connecting to image mounter service'
+      exit 1
+    fi
+    ;;
+  # a restart brings the image mounter back
+  reboot*) touch "${DEV}/down" "${DEV}/mounter" ;;
+  erase*) echo '"ok"' && touch "${DEV}/down" ;;
+  pair*) echo "Successfully paired" ;;
+esac
+exit 0
+EOF
+cat > "${DEV}/bin/mcloud-ios" << 'EOF'
+#!/bin/bash
+echo "mcloud-ios $*" >> "${DEV}/calls.log"
+case "$1 $3" in
+  " ")
+    echo "usage: mcloud-ios wifi-connections <udid> [on|off]" >&2
+    [[ -f "${DEV}/amfi" ]] && echo "       mcloud-ios devmode <udid> [arm|enable]" >&2
+    exit 2
+    ;;
+  "devmode arm") touch "${DEV}/armed" "${DEV}/down" ;;
+  "devmode enable")
+    if [[ -f "${DEV}/armed" && ! -f "${DEV}/refuses" ]]; then touch "${DEV}/devmode"; else echo "error: not armed" >&2 && exit 1; fi
+    ;;
+esac
+EOF
+printf '%s\n' '#!/bin/bash' 'shift' 'exec "$@"' > "${DEV}/bin/timeout"
+printf '%s\n' '#!/bin/bash' 'exit 0' > "${DEV}/bin/sleep"
+cp "${DEV}/bin/sleep" "${DEV}/bin/usbmuxd"
+cp "${DEV}/bin/sleep" "${DEV}/bin/pidof"
+chmod +x "${DEV}/bin/"*
+
+# on_device <iOS major version> [<state files>...]: runs the script of supervise (without its watchdog) on the stubbed
+# device, its output; the calls of the tools go to ${DEV}/calls.log
+on_device() {
+  rm -f "${DEV}/"{calls.log,supervised,armed,devmode,down,mounter,amfi,refuses}
+  echo "$1" > "${DEV}/version"
+  shift
+  local file
+  for file in "$@"; do
+    touch "${DEV}/${file}"
+  done
+  (
+    export DEV
+    # shellcheck source=../patch/mdm.sh
+    source "${REPO}/patch/mdm.sh"
+    dev_udid="$DEV_UDID"
+    FARM_OS=linux
+    MDM_FORCE="${FORCE:-}"
+    mdm_supervise_script | sed 's/^watchdog &$/:/' | TMPDIR="$DEV" PATH="${DEV}/bin:${PATH}" sh 2>&1
+  )
+}
+output="$(on_device 15 supervised amfi)"
+check "iOS 15: supervise goes on" "0" "$?"
+check_contains "iOS 15: no Developer Mode" "Developer Mode: none below iOS 16" "$output"
+check_not_contains "iOS 15: Developer Mode is not asked for" "devmode " "$(cat "${DEV}/calls.log")"
+check "iOS 15: the device restarts, then joins the Wi-Fi" "ios reboot --udid=${DEV_UDID}
+ios profile add /mdm/wifi.mobileconfig --p12file=/mdm/supervision.p12 --udid=${DEV_UDID}" "$(grep -E '^ios (reboot|profile)' "${DEV}/calls.log")"
+output="$(on_device 18 supervised amfi)"
+check "iOS 18: Developer Mode on" "0" "$?"
+check "iOS 18: the helper arms the device, then enables it after its restart" "mcloud-ios devmode ${DEV_UDID} enable
+mcloud-ios devmode ${DEV_UDID} arm
+mcloud-ios devmode ${DEV_UDID} enable" "$(grep '^mcloud-ios devmode' "${DEV}/calls.log")"
+check_not_contains "iOS 18: the restart of Developer Mode is the only one" "ios reboot" "$(cat "${DEV}/calls.log")"
+check_not_contains "iOS 18: no go-ios devmode with the helper" "ios devmode enable" "$(cat "${DEV}/calls.log")"
+check_contains "iOS 18: the Wi-Fi" "ios profile add /mdm/wifi.mobileconfig" "$(cat "${DEV}/calls.log")"
+output="$(on_device 18 supervised)"
+check "a connector without the helper: go-ios" "0" "$?"
+check "go-ios: the image mounter refuses, the device restarts, then go-ios enables Developer Mode" "ios devmode enable --enable-post-restart --udid=${DEV_UDID}
+ios reboot --udid=${DEV_UDID}
+ios devmode enable --enable-post-restart --udid=${DEV_UDID}" "$(grep -E '^ios (devmode enable|reboot)' "${DEV}/calls.log")"
+output="$(on_device 26 supervised amfi refuses)"
+check "Developer Mode stays off: exit 12" "12" "$?"
+check_contains "Developer Mode stays off: the last error" "error: not armed" "$output"
+check_not_contains "no Wi-Fi then" "profile add" "$(cat "${DEV}/calls.log")"
+output="$(on_device 18 supervised amfi devmode)"
+check "Developer Mode on already: the device restarts for the Setup Assistant" "1" "$(grep -c '^ios reboot' "${DEV}/calls.log")"
+output="$(FORCE=1 on_device 27 amfi)"
+check "iOS 27: erased and supervised" "0" "$?"
+check_contains "iOS 27: the skip keys of go-ios and the ones of Apple it misses" \
+  "ios prepare --skip=Accessibility --skip=Appearance --skip=OSShowcase --skip=LiquidGlass --skip=DeviceFeaturesTour --certfile=/mdm/supervision.der" \
+  "$(cat "${DEV}/calls.log")"
+output="$(FORCE=1 on_device 18 amfi)"
+check_contains "iOS 18: every skip key of go-ios" "ios prepare --skip-all --certfile=/mdm/supervision.der" "$(cat "${DEV}/calls.log")"
 
 section "iOS finish of the Setup Assistant"
-# the connector: WebDriverAgent shows "iPhone Partially Set Up" until the touch on its button, SetupDone (lockdown) then
+# the connector: WebDriverAgent shows the panes of ${FIN}/panes (the label of the button of each one) in the Setup
+# Assistant, a touch on its button goes to the next one; SetupDone (lockdown) and the home screen after the last one;
+# ${FIN}/leftover: a "Continue" button of a pane before out of the screen; ${FIN}/no_apps: the apps do not start
 FIN="${WORK}/finish"
 mkdir -p "${FIN}/bin"
 cat > "${FIN}/bin/curl" << 'EOF'
 #!/bin/bash
 echo "$*" >> "${FIN}/curl.log"
+pane="$(head -n 1 "${FIN}/panes")"
+# the finish asks for an apostrophe of a label as any character (?): iOS writes the typographic one
+q="'"
+want="${pane//$q/?}"
 case "$*" in
-  *"/session/AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE/actions"*) touch "${FIN}/touched" ;;
-  *activeAppInfo*) echo '"bundleId" : "com.apple.purplebuddy"' ;;
+  *"/session/AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE/actions"*)
+    echo "touch ${pane}" >> "${FIN}/touches.log"
+    sed -i.bak 1d "${FIN}/panes"
+    ;;
+  *activeAppInfo*)
+    if [[ -s "${FIN}/panes" ]]; then echo '"bundleId" : "com.apple.purplebuddy"'; else echo '"bundleId" : "com.apple.springboard"'; fi
+    ;;
   *"/element/E1/rect"*) echo '{"value":{"y":767.7,"x":24,"width":345,"height":50.3}}' ;;
+  *"/element/E2/rect"*) echo '{"value":{"y":767.7,"x":-369,"width":345,"height":50.3}}' ;;
   *"/window/size"*) echo '{"value":{"width":393,"height":852}}' ;;
-  *"/element") if [[ "$*" == *"Partial Setup"* ]]; then echo '"ELEMENT" : "E1"'; fi ;;
-  *"com.apple.Preferences"*) echo '"sessionId" : "11111111-2222-3333-4444-555555555555"' ;;
+  *"/element")
+    if [[ -n "$pane" && "$*" == *"LIKE '${want}'"* ]]; then
+      echo '"ELEMENT" : "E1"'
+    elif [[ -f "${FIN}/leftover" && "$*" == *"LIKE 'Continue'"* ]]; then
+      echo '"ELEMENT" : "E2"'
+    fi
+    ;;
+  *"com.apple.Preferences"*) [[ -f "${FIN}/no_apps" ]] || echo '"sessionId" : "11111111-2222-3333-4444-555555555555"' ;;
   *"/session") echo '"sessionId" : "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"' ;;
 esac
 EOF
 cat > "${FIN}/bin/ios" << 'EOF'
 #!/bin/bash
-if [[ -f "${FIN}/touched" ]]; then echo '{"SetupDone":true}'; else echo '{}'; fi
+if [[ -s "${FIN}/panes" ]]; then echo '{}'; else echo '{"SetupDone":true}'; fi
 EOF
 # the connector is Linux: timeout of coreutils, which macOS has not
 printf '%s\n' '#!/bin/bash' 'shift' 'exec "$@"' > "${FIN}/bin/timeout"
-chmod +x "${FIN}/bin/curl" "${FIN}/bin/ios" "${FIN}/bin/timeout"
-output="$(
-  export FIN
-  # shellcheck source=../patch/mdm.sh
-  source "${REPO}/patch/mdm.sh"
-  {
-    echo "w=localhost:8100"
-    echo "u=U1"
-    mdm_finish_setup_script
-  } | PATH="${FIN}/bin:${PATH}" sh
-)"
+printf '%s\n' '#!/bin/bash' 'exit 0' > "${FIN}/bin/sleep"
+chmod +x "${FIN}/bin/curl" "${FIN}/bin/ios" "${FIN}/bin/timeout" "${FIN}/bin/sleep"
+# finish <pane button...>: the finish step on the panes, its output and its exit status
+finish_on() {
+  rm -f "${FIN}/"{curl.log,touches.log}
+  printf '%s\n' "$@" > "${FIN}/panes"
+  (
+    export FIN
+    # shellcheck source=../patch/mdm.sh
+    source "${REPO}/patch/mdm.sh"
+    {
+      echo "w=localhost:8100"
+      echo "u=U1"
+      mdm_finish_setup_script
+    } | PATH="${FIN}/bin:${PATH}" sh
+  )
+}
+output="$(finish_on "Continue with Partial Setup")"
+check "iPhone Partially Set Up: the apps start" "0" "$?"
 check_contains "Continue with Partial Setup" "the Setup Assistant: Continue with Partial Setup" "$output"
 check_contains "a touch on the center of the button, not an XCTest tap" '"x":196,"y":792' "$(cat "${FIN}/curl.log")"
 check_not_contains "the Setup Assistant is finished" "WARNING" "$output"
 check_contains "an app starts then" "the apps start" "$output"
+touch "${FIN}/leftover"
+output="$(finish_on "Continue" "Not Now" "Don't Use" "Continue with Partial Setup")"
+rm -f "${FIN}/leftover"
+check "iOS 27: the panes the skip keys leave" "touch Continue
+touch Not Now
+touch Don't Use
+touch Continue with Partial Setup" "$(cat "${FIN}/touches.log")"
+check_contains "Liquid Glass of iOS 27: Continue" "the Setup Assistant: Continue" "$output"
+check_contains "a button out of the screen is not touched" "the Setup Assistant: Not Now" "$output"
+check_contains "the apps start after the panes" "the apps start" "$output"
+touch "${FIN}/no_apps"
+output="$(finish_on "Continue with Partial Setup")"
+check "the apps do not start: exit 3" "3" "$?"
+rm -f "${FIN}/no_apps"
+check_contains "the apps do not start" "the apps do not start: the Setup Assistant is in the way or the display of the device is off" "$output"
 
 finish
