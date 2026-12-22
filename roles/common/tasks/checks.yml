@@ -227,6 +227,27 @@
     success_msg: "The settings of the unavailable devices and of the wireless watchdog are valid."
   tags: [devices, precheck, validate]
 
+# the variables of the containers (README.md#container-variables): the names and the values of the maps of the
+# settings and of env of the devices, no variable the agent owns
+- name: Validate the variables of the containers
+  ansible.builtin.command:
+    argv: ["{{ ansible_playbook_python }}", "{{ role_path }}/files/container_env.py", check]
+    stdin: "{{ common_container_env | to_json }}"
+  register: common_container_env_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  delegate_to: localhost
+  become: false
+  tags: [devices, precheck, validate, container_env]
+
+- name: Check the variables of the containers
+  ansible.builtin.assert:
+    that: common_container_env_check.rc == 0
+    fail_msg: "{{ common_container_env_check.stdout }}{{ common_container_env_check.stderr }}"
+    success_msg: "{{ common_container_env_check.stdout }}"
+  tags: [devices, precheck, validate, container_env]
+
 # the obligatory settings, the host ports and the connections of the devices of the OS
 - name: Validate the settings of the devices
   ansible.builtin.command:

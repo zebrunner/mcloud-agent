@@ -5,6 +5,7 @@
 #   common_farm_owner and common_farm_group: the owner of the files
 #   common_farm_env_mode: the mode of the settings, readable by the user of the deploy and udev (root) or launchd only
 #   common_farm_lib_dir (optional): the folder of the scripts zebrunner-farm sources, /usr/local/lib/zebrunner-farm
+#   common_farm_env_dir (optional): the folder of the env files of the containers, /usr/local/etc/zebrunner-farm
 
 - name: Copy 'zebrunner-farm' script file
   ansible.builtin.copy:
@@ -125,6 +126,68 @@
     owner: "{{ common_farm_owner }}"
     group: "{{ common_farm_group }}"
   tags: [devices, files]
+
+# the variables of the containers (README.md#container-variables): an env file per container of the farm and per
+# container of a device with variables of its own, zebrunner-farm passes it to docker run --env-file; readable as the
+# settings of zebrunner-farm. The env files of the devices of an earlier deploy go
+- name: Render the variables of the containers
+  ansible.builtin.command:
+    argv: ["{{ ansible_playbook_python }}", "{{ role_path }}/files/container_env.py", render]
+    stdin: "{{ common_container_env | to_json }}"
+  register: common_farm_container_env
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  delegate_to: localhost
+  become: false
+  tags: [devices, files, container_env]
+
+- name: Check the rendered variables of the containers
+  ansible.builtin.assert:
+    that: common_farm_container_env.rc == 0
+    fail_msg: "{{ common_farm_container_env.stdout }}{{ common_farm_container_env.stderr }}"
+    quiet: true
+  tags: [devices, files, container_env]
+
+- name: Create the folder of the variables of the containers
+  ansible.builtin.file:
+    path: "{{ common_farm_env_dir | default('/usr/local/etc/zebrunner-farm', true) }}"
+    state: directory
+    mode: "{{ '0750' if common_farm_env_mode == '0640' else '0700' }}"
+    owner: "{{ common_farm_owner }}"
+    group: "{{ common_farm_group }}"
+  tags: [devices, files, container_env]
+
+- name: Copy the variables of the containers
+  ansible.builtin.copy:
+    content: "{{ item.value }}"
+    dest: "{{ common_farm_env_dir | default('/usr/local/etc/zebrunner-farm', true) }}/{{ item.key }}"
+    mode: "{{ common_farm_env_mode }}"
+    owner: "{{ common_farm_owner }}"
+    group: "{{ common_farm_group }}"
+  loop: "{{ common_farm_container_env.stdout | from_json | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  tags: [devices, files, container_env]
+
+- name: Find the variables of the containers of an earlier deploy
+  ansible.builtin.find:
+    paths: "{{ common_farm_env_dir | default('/usr/local/etc/zebrunner-farm', true) }}"
+    patterns: "*.env"
+  register: common_farm_container_env_files
+  tags: [devices, files, container_env]
+
+- name: Remove the variables of the containers of an earlier deploy
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: >-
+    {{ common_farm_container_env_files.files | map(attribute='path')
+       | reject('in', (common_farm_container_env.stdout | from_json).keys()
+                      | map('regex_replace', '^', (common_farm_env_dir | default('/usr/local/etc/zebrunner-farm', true)) ~ '/')
+                      | list)
+       | list }}
+  tags: [devices, files, container_env]
 
 # the devices of zebrunner-farm (and of the units of udev of Linux): readable by every user, no secret
 - name: Copy devices details file

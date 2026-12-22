@@ -1,6 +1,6 @@
 #!/bin/bash
 # ./zebrunner.sh doctor (tests/zebrunner_doctor_lib.sh): the TLS of the containers of STF, the ports and the names of
-# MCloud, the token and the files of the settings and of the devices.
+# MCloud, the token and the files of the settings and of the devices, the variables of the containers.
 source "$(dirname "$0")/lib.sh"
 # shellcheck source=zebrunner_doctor_lib.sh
 source "${REPO}/tests/zebrunner_doctor_lib.sh"
@@ -114,6 +114,24 @@ check_contains "an invalid DEVICE_PORTS is a problem" "DEVICE_PORTS '7600' of co
 cp "${WORK}/settings-ports.yml" "$vars"
 cp "${WORK}/devices.yml" "${AGENT}/config/devices.yml"
 cp "$vars" "${WORK}/settings.yml"
+# the variables of the containers (README.md#container-variables)
+output="$(doctor_run)"
+check_contains "the defaults of the agent of the variables of the containers" \
+  "info appium (APPIUM_ENV): RECORDING_CARD=true (default), RECORDING_TIMESTAMP=true (default)" "$output"
+check_not_contains "no deploy: the env files are not compared" "variables of the containers are not deployed" "$output"
+printf 'APPIUM_ENV:\n  RECORDING_CARD: "false"\nSTF_ENV:\n  STF_PROVIDER_GROUP_TIMEOUT: "7200"\n' >> "$vars"
+printf '    env: {connector: {ADB_POLLING_SEC: "10"}}\n' >> "${AGENT}/config/devices.yml"
+output="$(doctor_run)"
+check_contains "the variables of the farm over the defaults of the agent" \
+  "info appium (APPIUM_ENV): RECORDING_CARD=false (farm), RECORDING_TIMESTAMP=true (default)" "$output"
+check_contains "the variables of the farm of stf" "info stf (STF_ENV): STF_PROVIDER_GROUP_TIMEOUT=7200 (farm)" "$output"
+check_contains "the variables of a device" "connector (env of the device in config/devices.yml): ADB_POLLING_SEC=10 (device)" "$output"
+printf 'UPLOADER_ENV:\n  AWS_SECRET_ACCESS_KEY: "x"\n' >> "$vars"
+check_contains "a variable of the agent is a problem with its owner" \
+  "FAIL UPLOADER_ENV of config/settings.yml: AWS_SECRET_ACCESS_KEY is owned by the agent, it comes from the S3_* settings of config/settings.yml" \
+  "$(doctor_run)"
+cp "${WORK}/settings.yml" "$vars"
+cp "${WORK}/devices.yml" "${AGENT}/config/devices.yml"
 echo "PUBLIC_IP: [demo" >> "$vars"
 check_contains "settings of invalid YAML are a problem" "config/settings.yml is not valid YAML" "$(doctor_run)"
 cp "${WORK}/settings.yml" "$vars"

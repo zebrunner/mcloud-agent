@@ -162,3 +162,162 @@ WDA_FILE:
 WDA_SIMULATOR_FILE:
 # Override to use custom WDA bundle id: https://github.com/zebrunner/mcloud-agent#build-webdriveragentipa
 WDA_BUNDLEID:
+
+# [OPTIONAL] The variables of the containers of the devices (README.md#container-variables): a map per image, the names
+# are the ones of the README of the image (linked below), so these lines, the env files and the images say the same.
+# ./zebrunner.sh ansible writes them into the env files of /usr/local/etc/zebrunner-farm, zebrunner-farm passes the file
+# of a container to docker run --env-file: zebrunner-farm restart --rolling applies a change, its --dry-run shows the
+# variables of every container and their source (default, farm, device); ./zebrunner.sh doctor lists them. env of a
+# device in config/devices.yml overrides them for that device.
+# - The values are text: quote them ("true", "600"); docker takes a value as it is, one line. A name without a value
+#   (NAME:) drops the variable, also a default of the agent: the default of the image applies; "" passes an empty one.
+# - The variables the agent sets itself are refused by the deploy and doctor with the setting that owns them: the
+#   names, the ports, the tokens, the addresses of MCloud, TLS, S3, WebDriverAgent, the paths of the images and the
+#   settings of this file (e.g. RELAXED_SECURITY of appium is APPIUM_RELAXED_SECURITY, STF_PROVIDER_CLEANUP of stf is
+#   the setting STF_PROVIDER_CLEANUP).
+# - The values below are the defaults of the images, but where told; uncomment a map and the lines of its variables.
+#
+# appium of every device (https://github.com/zebrunner/appium#configuration). APPIUM_ENV is merged over the defaults
+# of the agent (APPIUM_ENV_DEFAULTS of roles/common/defaults/main.yml): the farms record the videos with the card of
+# the session and the time stamps (RECORDING_CARD and RECORDING_TIMESTAMP "true"), "false" here turns one off
+# APPIUM_ENV:
+#   # Recording of the video of a session (with S3 only, README.md#recordings)
+#   # the card of the session before its video (the test, the app, the device, the start and the end): "true" of the
+#   # agent; it needs the capabilities of the session within RECORDING_CAPS_WAIT_SEC, the video is RECORDING_CARD_SEC
+#   # longer than the session
+#   RECORDING_CARD: "true"
+#   # the seconds of the card
+#   RECORDING_CARD_SEC: "3"
+#   # the capture time in UTC and the short session id on every frame: "true" of the agent
+#   RECORDING_TIMESTAMP: "true"
+#   # the seconds the start of a recording waits for the capabilities of its session (the details of the card)
+#   RECORDING_CAPS_WAIT_SEC: "20"
+#   # more output options of ffmpeg for the video, e.g. "-crf 30"
+#   FFMPEG_OPTS: ""
+#   # the watchdog of the recordings: its period in seconds, the age in seconds of the marker of a session Appium does
+#   # not know that it removes, the checks an ffmpeg without a session survives
+#   RECORDING_WATCHDOG_SEC: "60"
+#   RECORDING_STALE_SEC: "600"
+#   RECORDING_ORPHAN_CHECKS: "5"
+#   # iOS, the MJPEG relay of the video: the ms without a new frame of WebDriverAgent after which the last one is
+#   # repeated, the ms without a frame after which the first frame is a screenshot of WebDriverAgent
+#   MJPEG_RELAY_HEARTBEAT_MS: "500"
+#   MJPEG_RELAY_FIRST_FRAME_MS: "1000"
+#   # Logs: the level of the Appium log (error, warn, info, debug), the level of the scripts of the image (DEBUG, INFO,
+#   # WARN, ERROR)
+#   LOG_LEVEL: "info"
+#   LOGGER_LEVEL: "INFO"
+#   # The applications under test: the shared storage of the host removes the ones not used for these days (0: kept)
+#   # and the least recently used ones while its free space is below this % (0: off); a container keeps this many
+#   # prepared applications for the next sessions, a prepared one not used for these minutes goes
+#   APPIUM_APPS_MAX_AGE: "7"
+#   APPIUM_APPS_MIN_FREE: "10"
+#   APPIUM_APPS_CACHE_MAX_ITEMS: "8"
+#   APPIUM_APPS_CACHE_MAX_AGE: "1440"
+#   # Appium: the plugins of --use-plugins (of the image), the seconds the start of an iOS container waits for
+#   # WebDriverAgent, the ms of UNREGISTER_IF_STILL_DOWN_AFTER of the node of mcloud-grid
+#   APPIUM_PLUGINS: ""
+#   DEVICE_TIMEOUT: "300"
+#   UNREGISTER_IF_STILL_DOWN_AFTER: "3000"
+#   # Android: the members of the default chromeOptions capability
+#   CHROME_OPTIONS: '"androidDevToolsPort": 9222'
+#   # Playwright: the semver range of the other Playwright versions the clients may use (the default of the image is
+#   # the stable releases up to the bundled one; "": the bundled one only) and their folder
+#   PLAYWRIGHT_VERSIONS:
+#   PLAYWRIGHT_CACHE_DIR: "/opt/playwright/cache"
+#   # Debug: "true" keeps the container DEBUG_TIMEOUT seconds after its entrypoint exits, VERBOSE traces the entrypoint
+#   DEBUG: "false"
+#   DEBUG_TIMEOUT: "3600"
+#   VERBOSE: "false"
+#
+# the uploader of the recordings of every device with S3 (https://github.com/zebrunner/artifacts-uploader#environment)
+# UPLOADER_ENV:
+#   # the seconds the uploader waits for the uploads after docker stop: zebrunner-farm stop and restart wait 10 more
+#   FINISH_TIMEOUT: "120"
+#
+# the STF provider of every device, the stf container (mcloud-device, https://github.com/zebrunner/mcloud-device#configuration)
+# STF_ENV:
+#   # Cleanup when a device is released (README.md#cleanup, STF_PROVIDER_CLEANUP and CLEANUP_KEEP_PACKAGES are the
+#   # settings above): the steps of the reset of the state after the apps, separated by commas: proxy, dns,
+#   # accessibility, clipboard, wifi, downloads, media, report (Android), profiles (iOS); empty: every step but media;
+#   # none: no step. A farm whose devices need a global HTTP proxy leaves proxy out
+#   STF_PROVIDER_CLEANUP_RESET: ""
+#   # Android: the SSIDs of the Wi-Fi networks the cleanup keeps besides the ones of the first start, separated by commas
+#   STF_PROVIDER_CLEANUP_KEEP_WIFI: ""
+#   # iOS: the identifiers of the configuration profiles the cleanup keeps besides the ones of the first start and of
+#   # the farm, separated by commas
+#   CLEANUP_KEEP_PROFILES: ""
+#   # the helpers of the farm the cleanup keeps (the UiAutomator2 server, the settings of Appium, the MDM): a value
+#   # replaces the list of the image, keep its apps; CLEANUP_KEEP_PACKAGES adds the apps of the host to it instead
+#   STF_PROVIDER_CLEANUP_KEEP_PACKAGES:
+#   # Use: the seconds of the automatic release of an inactive device, the master volume muted: always, inuse or never
+#   STF_PROVIDER_GROUP_TIMEOUT: "3600"
+#   STF_PROVIDER_MUTE_MASTER: "never"
+#   # Screen: its JPEG quality, the ms between the pings of its WebSocket; Android: "true" goes back to the home screen
+#   # when the device is released, the initial size of the VNC server
+#   STF_PROVIDER_SCREEN_JPEG_QUALITY: "30"
+#   STF_PROVIDER_SCREEN_PING_INTERVAL: "30000"
+#   STF_PROVIDER_SCREEN_RESET: "false"
+#   STF_PROVIDER_VNC_INITIAL_SIZE: "600x800"
+#   # Timeouts: the ms the provider waits for the boot of the device, the ms between its heartbeat messages
+#   STF_PROVIDER_BOOT_COMPLETE_TIMEOUT: "60000"
+#   STF_PROVIDER_HEARTBEAT_INTERVAL: "10000"
+#   # The wait for the services of STF of MCloud at the start: the seconds before a restart of the container, the
+#   # seconds between the checks, the restarts in a row before it waits for them without a restart
+#   STF_SERVICES_WAIT_TIMEOUT: "300"
+#   STF_SERVICES_WAIT_RETRY: "30"
+#   STF_SERVICES_WAIT_RESTARTS: "2"
+#   # iOS, the wait for usbmuxd of the connector: the seconds, the seconds between the checks
+#   USBMUXD_SOCKET_TIMEOUT: "60"
+#   USBMUXD_SOCKET_PERIOD: "5"
+#   # the TCP keepalive of ZeroMQ against the gray screen after days without a restart: on (1), its idle seconds
+#   ZMQ_TCP_KEEPALIVE: "1"
+#   ZMQ_TCP_KEEPALIVE_IDLE: "600"
+#   # Logs and debug: the level of the scripts (DEBUG, INFO, WARN, ERROR), DEBUG and VERBOSE as for appium
+#   LOGGER_LEVEL: "INFO"
+#   DEBUG: "false"
+#   DEBUG_TIMEOUT: "3600"
+#   VERBOSE: "false"
+#
+# the connector of every iOS device (https://github.com/zebrunner/mcloud-ios-connector#configuration)
+# IOS_CONNECTOR_ENV:
+#   # Automatic reboot of a device with allow_reboot (README.md#reboot-of-an-ios-device): at most one reboot per these
+#   # seconds, the seconds the device has to show its reboot, the starts in a row in which WebDriverAgent can't start
+#   # because of testmanagerd before the reboot
+#   REBOOT_INTERVAL: "21600"
+#   REBOOT_CONFIRM_TIMEOUT: "30"
+#   WDA_FAILURES_BEFORE_REBOOT: "3"
+#   # WebDriverAgent: the seconds the connector waits for it to answer; a build with another runner (in env of its
+#   # device): the XCTest configuration (WebDriverAgentRunner.xctest, of tvOS for an Apple TV by default) and the
+#   # bundle id of the runner (WDA_BUNDLEID by default)
+#   WDA_WAIT_TIMEOUT: "30"
+#   XCTEST_CONFIG:
+#   TEST_RUNNER_BUNDLE_ID:
+#   # the seconds between the checks of the device and of its services, between the resolutions of the peers of the
+#   # peer filter (README.md#docker-network)
+#   POLLING_SEC: "5"
+#   PEER_FILTER_INTERVAL: "2"
+#   # Logs: the level of the scripts (DEBUG, INFO, WARN, ERROR); Linux, wireless: the log of netmuxd (error, warn,
+#   # info, debug, trace)
+#   LOGGER_LEVEL: "INFO"
+#   RUST_LOG: "info"
+#   # Debug, as for appium
+#   DEBUG: "false"
+#   DEBUG_TIMEOUT: "3600"
+#   VERBOSE: "false"
+#
+# the connector of every Android device (https://github.com/zebrunner/mcloud-android-connector#configuration)
+# ANDROID_CONNECTOR_ENV:
+#   # Automatic reboot of a device with allow_reboot (README.md#reboot-of-an-android-device): at most one reboot per
+#   # these seconds, the seconds the device has to show its reboot
+#   REBOOT_INTERVAL: "21600"
+#   REBOOT_CONFIRM_TIMEOUT: "30"
+#   # the seconds between the checks of the connection, the boot and the state of the device, between the resolutions
+#   # of the peers of the peer filter (README.md#docker-network)
+#   ADB_POLLING_SEC: "5"
+#   PEER_FILTER_INTERVAL: "2"
+#   # Logs and debug, as for appium
+#   LOGGER_LEVEL: "INFO"
+#   DEBUG: "false"
+#   DEBUG_TIMEOUT: "3600"
+#   VERBOSE: "false"
