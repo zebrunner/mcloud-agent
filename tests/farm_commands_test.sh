@@ -66,10 +66,17 @@ section "device lock"
 if command -v flock > /dev/null 2>&1; then
   lock="${WORK}/mcloud-device-R28M1384YQY.lock"
   : > "$lock"
-  # another zebrunner-farm (e.g. the restart of udev) keeps the device
-  flock "$lock" sleep 8 &
+  # another zebrunner-farm (e.g. the restart of udev) keeps the device until ${WORK}/kept is removed: no timing, the
+  # tests may run on a busy machine (tests/run_all.sh runs them in parallel)
+  touch "${WORK}/kept"
+  # the script of bash -c gets the file as its argument
+  # shellcheck disable=SC2016
+  flock "$lock" bash -c 'while [[ -e "$1" ]]; do sleep 0.1; done' _ "${WORK}/kept" &
   holder=$!
-  sleep 0.5
+  for _ in $(seq 1 100); do
+    flock -n "$lock" true || break
+    sleep 0.1
+  done
   setup_case
   output="$(MCLOUD_LOCK_TIMEOUT=1 farm devices restart Galaxy)"
   check "a command of a kept device fails (the unit of udev fails)" "1" "$?"
@@ -85,6 +92,7 @@ if command -v flock > /dev/null 2>&1; then
   MCLOUD_LOCK_TIMEOUT=1 farm devices restart android -q > /dev/null
   check "the batch restart of a group does not change the containers of its kept device" "" "$(calls docker | grep 'device-Galaxy-')"
   check_contains "the batch restart of a group restarts its other devices" "--name|device-WiFi-192.168.1.50-appium|" "$(calls docker)"
+  rm -f "${WORK}/kept"
   wait "$holder"
   setup_case
   echo "iSerial R28M1384YQY" > "${WORK}/usb"
