@@ -20,7 +20,8 @@ IPHONE="device-iPhone_8_Plus-d6afc6b3a65584ca0813eb8957c6479b9b6ebb11"
 # docker: records the calls, prints ${STUB_DIR}/docker_ps for `ps`, fails `run` of a container
 # ending with $DOCKER_FAIL_RUN and `stop` of one ending with $DOCKER_FAIL_STOP, has no network with $DOCKER_NO_NETWORK
 # and returns $DOCKER_STARTED_AT/$DOCKER_FINISHED_AT for `inspect` (the error of a container: ${STUB_DIR}/docker_errors,
-# `<name> <error>`), the lines of ${STUB_DIR}/docker_logs `<name> <line>` for `logs`; the variables of
+# `<name> <error>`), the lines of ${STUB_DIR}/docker_logs `<name> <line>` for `logs` and of ${STUB_DIR}/docker_exec
+# `<name> <output>` for `exec <name> ...`; the variables of
 # `run -e NAME` (no value: docker takes it from its environment) as it sees them go to ${STUB_DIR}/run_env.log,
 # `<container>|NAME=value|...|`, a NAME missing from its environment is not there
 cat > "${WORK}/bin/docker" << 'EOF'
@@ -59,6 +60,9 @@ case "$1" in
     ;;
   logs)
     awk -v name="${*: -1}" '$1 == name { sub(/^[^ ]+ /, ""); print }' "${STUB_DIR}/docker_logs" 2> /dev/null
+    ;;
+  exec)
+    awk -v name="$2" '$1 == name { sub(/^[^ ]+ /, ""); print }' "${STUB_DIR}/docker_exec" 2> /dev/null
     ;;
   inspect)
     case "$*" in
@@ -124,7 +128,7 @@ farm() {
     DOCKER_FAIL_RUN="${DOCKER_FAIL_RUN:-}" DOCKER_STARTED_AT="${DOCKER_STARTED_AT:-}" DOCKER_FINISHED_AT="${DOCKER_FINISHED_AT:-}" \
     DOCKER_FAIL_STOP="${DOCKER_FAIL_STOP:-}" DOCKER_NO_NETWORK="${DOCKER_NO_NETWORK:-}" DOCKER_RESTARTS="${DOCKER_RESTARTS:-}" \
     MCLOUD_LOCK_DIR="${LOCK_DIR:-$WORK}" MCLOUD_LOCK_TIMEOUT="${MCLOUD_LOCK_TIMEOUT:-}" MCLOUD_FARM_INTERACTIVE="${MCLOUD_FARM_INTERACTIVE:-}" \
-    MCLOUD_DEVICE_EVENT="${MCLOUD_DEVICE_EVENT:-}" ZEBRUNNER_FARM_ENV="${WORK}/farm-${role}.env" /bin/bash "$FARM_SCRIPT" "$@" 2>&1
+    MCLOUD_DEVICE_EVENT="${MCLOUD_DEVICE_EVENT:-}" MCLOUD_WHEN_FREE_POLL="${MCLOUD_WHEN_FREE_POLL:-}" ZEBRUNNER_FARM_ENV="${WORK}/farm-${role}.env" /bin/bash "$FARM_SCRIPT" "$@" 2>&1
 }
 
 # run_args <container>: arguments of the `docker run` of a container, joined by '|'
@@ -142,7 +146,8 @@ removed() {
   calls docker | grep '^volume|rm|' | sed 's/^volume|rm|device-//; s/-.*//' | paste -s -d ' ' -
 }
 
-# setup_case: a case without the calls, the containers, the USB devices and the docker errors and logs of the last one
+# setup_case: a case without the calls, the containers, the USB devices and the docker errors, logs and exec answers of
+# the last one
 setup_case() {
   reset_calls
   : > "${WORK}/run_env.log"
@@ -150,5 +155,6 @@ setup_case() {
   : > "${WORK}/usb"
   : > "${WORK}/docker_errors"
   : > "${WORK}/docker_logs"
+  : > "${WORK}/docker_exec"
   echo 192.168.1.10 > "${WORK}/addresses"
 }
