@@ -493,8 +493,9 @@ groups="ios android usb wireless android-sim ios-sim proxy"
 check "the devices and the groups of a command" "${devices} ${groups}" "$(complete "$ENV" 2 restart "")"
 check "the devices after other devices" "${devices} ${groups}" "$(complete "$ENV" 3 restart Galaxy "")"
 check "the devices after -x" "${devices} ${groups}" "$(complete "$ENV" 3 stop -x "")"
-check "the options of restart" "-q --quiet --batch --rolling --strategy --dry-run --pick -x -e --exclude --help" \
+check "the options of restart" "-q --quiet --batch --rolling --strategy --when-free --timeout --dry-run --pick -x -e --exclude --help" \
   "$(complete "$ENV" 2 restart -)"
+check "nothing after --timeout" "" "$(complete "$ENV" 4 restart --when-free --timeout "")"
 check "the options of status" "--json --watch -v --verbose --pick -x -e --exclude --help" "$(complete "$ENV" 3 status ios --)"
 check "the strategies" "batch rolling" "$(complete "$ENV" 3 restart --strategy "")"
 check "the devices of logs, without the groups" "$devices" "$(complete "$ENV" 2 logs "")"
