@@ -8,8 +8,13 @@ on:
     tags: ["[0-9]*"]
   pull_request:
     branches: [develop, main]
+  # the merge queue (README.md#the-merge-queue of mcloud-conventions)
+  merge_group:
+    types: [checks_requested]
+    branches: [develop, main]
   workflow_dispatch:
-# a new push to a pull request cancels its outdated run, runs of the branches themselves are kept
+# a new push to a pull request cancels its outdated run, runs of the branches themselves and of the merge groups (each
+# its own ref gh-readonly-queue/...) are kept
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -39,8 +44,9 @@ jobs:
       attesters: ${{ secrets.MCLOUD_MACOS_ATTESTERS }}
 
   # the OS of the tests: a macOS runner waits 10-40 minutes, so a pull request runs on macOS only when it changes a
-  # file the macOS tests use (the playbooks and roles of macOS, zebrunner.sh, the scripts, the tests); the pushes and
-  # the manual runs always do; the code that passed the macOS tests before does not ask for the runner again
+  # file the macOS tests use (.github/macos-paths: the playbooks and roles of macOS, zebrunner.sh, the scripts, the
+  # tests); the pushes, the merge groups and the manual runs always do; the code that passed the macOS tests before (or
+  # a merge group covered by macos-gate) does not ask for the runner again
   changes:
     needs: macos-gate
     # an error of the gate leaves the macOS runner in
@@ -83,14 +89,9 @@ jobs:
           elif [[ "$EVENT" == pull_request ]]; then
             # the checkout is the merge commit of the pull request, its first parent the base branch
             files="$(git diff --name-only HEAD^1 HEAD)"
-            # all but the docs, the linters, roles/devices (Linux) and tests/Dockerfile (Linux, the lower case names of
-            # tests/ are the tests)
-            paths=(
-              'zebrunner\.sh' 'Makefile' 'agent\.yml' 'devices\.yml' 'mac-devices\.yml' 'hosts' 'versions\.yml' 'config/'
-              'patch/' 'scripts/' 'roles/common/' 'roles/download/' 'roles/mac-devices/' 'tests/[[:lower:]]'
-              '\.github/workflows/ci\.yml'
-            )
-            if ! grep -qE "^($(IFS='|' && echo "${paths[*]}"))" <<< "$files"; then
+            # the files of the macOS tests (.github/macos-paths, README.md#the-macos-tests of mcloud-conventions)
+            paths="$(sed -E 's/#.*//; s/[[:space:]]+//g; /^$/d' .github/macos-paths | paste -sd '|' -)"
+            if [[ -n "$paths" ]] && ! grep -qE "^(${paths})" <<< "$files"; then
               macos=false
               echo "::notice::no file of the macOS tests changed: the tests run on Linux only"
             fi
@@ -220,8 +221,9 @@ jobs:
           elif [[ "$RUNNER" == success ]]; then
             echo "the macOS tests passed on the macOS runner"
           else
-            # Re-run all jobs: Re-run failed jobs keeps the result of macos-gate (README.md#the-macos-tests of mcloud-conventions)
-            echo "::error::tests (macos-latest) did not pass (a failure, a cancel or no runner): make attest-macos, then Re-run all jobs"
+            # Re-run job of macos-gate (make attest-macos does it): Re-run failed jobs keeps its result, Re-run all jobs tests
+            # Linux again (README.md#the-macos-tests of mcloud-conventions)
+            echo "::error::tests (macos-latest) did not pass (a failure, a cancel or no runner): make attest-macos, then re-run the job macos-gate"
             exit 1
           fi
 
