@@ -1,0 +1,19 @@
+# The files of the macOS tests: all but the docs, the linters, roles/devices (Linux) and tests/Dockerfile (Linux, the
+# lower case names of tests/ are the tests). Extended regular expressions matched from the start of a path, one a line;
+# the job changes of a pull request and macos-gate of a merge group read them (README.md#the-macos-tests of
+# mcloud-conventions)
+zebrunner\.sh
+Makefile
+agent\.yml
+devices\.yml
+mac-devices\.yml
+hosts
+versions\.yml
+config/
+patch/
+scripts/
+roles/common/
+roles/download/
+roles/mac-devices/
+tests/[[:lower:]]
+\.github/workflows/ci\.yml
