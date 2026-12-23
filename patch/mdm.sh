@@ -651,17 +651,42 @@ wait_on() {
 }
 wait_off() { i=0; while listed; do i=$((i + 1)); if test "$i" -gt "$1"; then return 1; fi; sleep 2; done; }
 step() { echo "  $*"; }
-last() { grep -v "go-ios agent is not running" | tail -n 3 | cut -c1-240 | sed 's/^/    /'; }
+# the output of the last command of go-ios (the folder of the container, TMPDIR of the tests)
+out="${TMPDIR:-/tmp}/out"
+last() { grep -v "go-ios agent is not running" "$out" | tail -n 3 | cut -c1-240 | sed 's/^/    /'; }
 activated() { timeout 30 ios info --udid="$u" 2> /dev/null | grep -q '"ActivationState":"Activated"'; }
-devmode_on() { timeout 30 ios devmode get --udid="$u" 2> /dev/null | grep -q '"DeveloperModeEnabled":true'; }
+major_of() { grep -oE '"ProductVersion":"[0-9]+' | grep -oE '[0-9]+$'; }
+# Developer Mode of AMFI in lockdown: `ios devmode get` asks the image mounter, which a device below iOS 27 may refuse
+# right after its supervision (it answers false then)
+devmode_on() {
+  timeout 30 ios lockdown get DeveloperModeStatus --domain=com.apple.security.mac.amfi --udid="$u" 2> /dev/null | grep -qx true ||
+    timeout 30 ios devmode get --udid="$u" 2> /dev/null | grep -q '"DeveloperModeEnabled":true'
+}
 supervised() { timeout 30 ios prepare cloudconfig --udid="$u" 2> /dev/null | grep -q '"IsSupervised":true'; }
+# restart: the device restarts and comes back on USB with its services; ios reboot may answer ok without a restart, it is
+# sent once more then
+restart() {
+  for r in 1 2; do
+    timeout 60 ios reboot --udid="$u" > "$out" 2>&1 || true
+    if wait_off 30; then
+      sleep 20
+      wait_on 300
+      sleep 20
+      return 0
+    fi
+  done
+  last
+  echo "  the device did not restart"
+  return 1
+}
 EOF
 }
 
 # mdm_supervise_script: the script of the one-shot iOS connector that erases, activates and supervises the device, turns
-# Developer Mode on and joins the Wi-Fi of the farm; a device supervised already is not erased (without --force), its
-# Developer Mode and Wi-Fi are made sure of; its exit: 0 done, 10 Activation Lock (Find My), 11 a passcode, other: a
-# failure. Checked on iOS 18.3 and 26.2.1 (Linux).
+# Developer Mode on (iOS 16+), restarts it once (the Setup Assistant continues after a restart) and joins the Wi-Fi of the
+# farm; a device supervised already is not erased (without --force), its Developer Mode and Wi-Fi are made sure of; its
+# exit: 0 done, 10 Activation Lock (Find My), 11 a passcode, 12 Developer Mode stays off, other: a failure. Checked on
+# iOS 18.3 and 26.2.1 (Linux).
 mdm_supervise_script() {
   echo "u='${dev_udid}'"
   printf "ORG='%s'\n" "$(printf '%s' "${MDM_SUPERVISION_ORG:-Zebrunner MCloud}" | sed "s/'/'\\\\''/g")"
@@ -683,32 +708,60 @@ if echo "$info" | grep -q '"PasswordProtected":true'; then
   echo "  the device has a passcode: remove it first, it is not erased"
   exit 11
 fi
-# right after the boot the services of the device (the image mounter of devmode) may not answer yet
+# the major version of iOS, for both paths: Developer Mode from iOS 16, the skip keys of iOS 26+
+major="$(echo "$info" | major_of)"
+# the requests of AMFI of the helper of the connector (arm, enable after the restart) need no image mounter; without
+# them `ios devmode enable` of go-ios, which asks the image mounter first
+amfi=""
+if mcloud-ios 2>&1 | grep -q 'mcloud-ios devmode'; then
+  amfi=1
+fi
+# the device restarted in this run (Developer Mode)
+restarted=""
+# right after the boot the services of the device may not answer yet; an armed device asks for Developer Mode after its
+# restart, the enable of AMFI (action 2) answers it without a person
 developer_mode() {
+  if test -n "$major" && test "$major" -lt 16; then
+    step "Developer Mode: none below iOS 16"
+    return 0
+  fi
   step "turning Developer Mode on"
+  : > "$out"
   for i in 1 2 3 4 5 6; do
-    devmode_on && break
-    if ! timeout 30 ios devmode get --udid="$u" > /dev/null 2>&1; then
-      sleep 20
-      wait_on 150
-      continue
+    devmode_on && return 0
+    if test -n "$amfi"; then
+      if timeout 60 mcloud-ios devmode "$u" enable > "$out" 2>&1; then
+        sleep 5
+        continue
+      fi
+      # not armed yet: armed, it restarts
+      if timeout 60 mcloud-ios devmode "$u" arm >> "$out" 2>&1; then
+        restarted=1
+        wait_off 90 || true
+      fi
+    else
+      timeout 300 ios devmode enable --enable-post-restart --udid="$u" > "$out" 2>&1 || true
+      if grep -q 'will restart' "$out"; then
+        restarted=1
+      elif grep -q 'image mounter' "$out" && test -z "$restarted"; then
+        # the image mounter refuses: it may answer after a restart
+        restart && restarted=1
+      fi
     fi
-    timeout 300 ios devmode enable --enable-post-restart --udid="$u" > /tmp/out 2>&1 || true
-    sleep 10
+    sleep 20
     wait_on 150
     sleep 10
   done
-  if ! devmode_on; then
-    last < /tmp/out
-    echo "  Developer Mode is off"
-    exit 1
-  fi
+  devmode_on && return 0
+  last
+  echo "  Developer Mode is off"
+  exit 12
 }
 erase_and_supervise() {
   step "erasing the device"
-  timeout 120 ios erase --force --udid="$u" > /tmp/out 2>&1 || true
-  if ! grep -q '"ok"\|rebooting' /tmp/out; then
-    last < /tmp/out
+  timeout 120 ios erase --force --udid="$u" > "$out" 2>&1 || true
+  if ! grep -q '"ok"\|rebooting' "$out"; then
+    last
     exit 1
   fi
   wait_off 150 || true
@@ -718,34 +771,36 @@ erase_and_supervise() {
   sleep 30
   rm -f "/var/lib/lockdown/${u}.plist"
   for i in 1 2 3 4 5; do
-    timeout 60 ios pair --udid="$u" > /tmp/out 2>&1 && grep -q "Successfully paired" /tmp/out && break
+    timeout 60 ios pair --udid="$u" > "$out" 2>&1 && grep -q "Successfully paired" "$out" && break
     sleep 15
   done
   # the first activation right after the boot may fail (CreateTunnel1SessionInfoRequest): it is tried again
   step "activating it"
   for i in 1 2 3 4 5 6; do
-    timeout 120 ios activate --udid="$u" > /tmp/out 2>&1 || true
+    timeout 120 ios activate --udid="$u" > "$out" 2>&1 || true
     activated && break
     sleep 30
   done
   if ! activated; then
-    last < /tmp/out
+    last
     echo "  the device is not activated"
     exit 1
   fi
   step "supervising it (${ORG})"
-  # every skip key of go-ios (--skip-all); iOS 26: with OSShowcase, misspelled OSShowCase in go-ios (go-ios #852)
+  # every skip key of go-ios (--skip-all); iOS 26+: also the keys of Apple go-ios misses (OSShowcase, misspelled
+  # OSShowCase in go-ios #852; LiquidGlass and DeviceFeaturesTour of iOS 27)
   skip="--skip-all"
-  major="$(timeout 30 ios info --udid="$u" 2> /dev/null | grep -oE '"ProductVersion":"[0-9]+' | grep -oE '[0-9]+$')"
+  test -n "$major" || major="$(timeout 30 ios info --udid="$u" 2> /dev/null | major_of)"
   if test "${major:-0}" -ge 26; then
-    skip="$(timeout 20 ios prepare printskip 2> /dev/null | grep -oE '"[A-Za-z]+"' | tr -d '"' | sed 's/^/--skip=/' | tr '\n' ' ') --skip=OSShowcase"
+    keys="$(timeout 20 ios prepare printskip 2> /dev/null | grep -oE '"[A-Za-z]+"' | tr -d '"' | sed 's/^/--skip=/' | tr '\n' ' ')"
+    skip="${keys:---skip-all} --skip=OSShowcase --skip=LiquidGlass --skip=DeviceFeaturesTour"
   fi
   # shellcheck disable=SC2086 # the skip options are words
-  timeout 300 ios prepare $skip --certfile=/mdm/supervision.der --orgname="$ORG" --udid="$u" > /tmp/out 2>&1 || true
+  timeout 300 ios prepare $skip --certfile=/mdm/supervision.der --orgname="$ORG" --udid="$u" > "$out" 2>&1 || true
   sleep 20
   wait_on 150
   if ! supervised; then
-    last < /tmp/out
+    last
     echo "  the device is not supervised"
     exit 1
   fi
@@ -756,20 +811,34 @@ else
   erase_and_supervise
 fi
 timeout 30 ios info --udid="$u" > /dev/null 2>&1 || timeout 60 ios pair --p12file=/mdm/supervision.p12 --udid="$u" > /dev/null 2>&1 || true
-# Developer Mode restarts the device: the Setup Assistant prepared by go-ios is "iPhone Partially Set Up" then, the
-# finish step continues it with WebDriverAgent (WebDriverAgent does not start before this restart)
+test -n "$major" || major="$(timeout 30 ios info --udid="$u" 2> /dev/null | major_of)"
 developer_mode
-step "joining the Wi-Fi of the farm"
-if ! timeout 60 ios profile add /mdm/wifi.mobileconfig --p12file=/mdm/supervision.p12 --udid="$u" > /tmp/out 2>&1; then
-  last < /tmp/out
-  exit 1
+# the Setup Assistant prepared by go-ios shows "iPhone Partially Set Up" after a restart, the finish step continues it with
+# WebDriverAgent (WebDriverAgent does not start before a restart): without the restart of Developer Mode (below iOS 16,
+# Developer Mode on already) the device is restarted here
+if test -z "$restarted"; then
+  step "restarting it: the Setup Assistant continues after a restart"
+  restart || true
 fi
+step "joining the Wi-Fi of the farm"
+i=0
+until timeout 60 ios profile add /mdm/wifi.mobileconfig --p12file=/mdm/supervision.p12 --udid="$u" > "$out" 2>&1; do
+  i=$((i + 1))
+  if test "$i" -ge 3; then
+    last
+    exit 1
+  fi
+  sleep 20
+done
 EOF
 }
 
-# mdm_finish_setup: the Setup Assistant prepared by go-ios waits on Hello and, after the restart of Developer Mode, shows
-# "iPhone Partially Set Up"; WebDriverAgent of the connector swipes Hello up and taps "Continue with Partial Setup" (the
-# taps of XCTest elements do not continue it, the touch actions do) until SetupDone of the device (lockdown)
+# mdm_finish_setup: the Setup Assistant prepared by go-ios waits on Hello and, after a restart, shows "iPhone Partially
+# Set Up" and the panes the skip keys leave (iOS 27: Liquid Glass); WebDriverAgent of the connector swipes Hello up and
+# touches the buttons that continue it (the taps of XCTest elements do not continue it, the touch actions do) until
+# SetupDone of the device (lockdown) and the end of the Setup Assistant, then starts an app; its status: 0 done or
+# warned, 2 WebDriverAgent cannot launch (launchApp: could not get pid, MDM_WDA_PID_FAILURES times in the log of the
+# connector) or the apps do not start: a restart of the device may help, 1 WebDriverAgent is not ready (warned)
 mdm_finish_setup() {
   local connector="${dev_container}-connector"
   local port="${dev_wda_port:-8100}"
@@ -780,35 +849,74 @@ mdm_finish_setup() {
     if docker exec "$connector" sh -c "curl -s -m 3 localhost:${port}/status" 2> /dev/null | grep -q '"ready" *: *true'; then
       break
     fi
+    # the connector starts WebDriverAgent again and again, its runner does not launch until a restart of the device
+    if [[ "$(docker logs --tail 1000 "$connector" 2>&1 | grep -c 'could not get pid')" -ge "${MDM_WDA_PID_FAILURES:-3}" ]]; then
+      ui_info "WebDriverAgent cannot launch on the device (launchApp: could not get pid)"
+      return 2
+    fi
     if [[ "$i" -eq "$tries" ]]; then
       ui_warn "WebDriverAgent is not ready: check the screen of the device (the Setup Assistant may wait for 'Continue with Partial Setup')"
-      return 0
+      return 1
     fi
     sleep 5
   done
+  local status=0
   {
     echo "w=localhost:${port}"
     echo "u='${dev_udid}'"
     mdm_finish_setup_script
-  } | docker exec -i "$connector" sh -s
+  } | docker exec -i "$connector" sh -s || status=$?
+  if [[ "$status" -eq 3 ]]; then
+    return 2
+  fi
+  return 0
 }
 
-# mdm_finish_setup_script: the script of the finish step in the connector (WebDriverAgent at $w, the device $u)
+# mdm_finish_setup_script: the script of the finish step in the connector (WebDriverAgent at $w, the device $u); its exit
+# 3: the apps do not start
 mdm_finish_setup_script() {
   cat << 'EOF'
 setup_done() { timeout 30 ios lockdown get --domain=com.apple.PurpleBuddy --udid="$u" 2> /dev/null | grep -q '"SetupDone":true'; }
 post() { curl -s -m 60 -X POST -H Content-Type:application/json -d "$2" "$w$1"; }
-number() { grep -m1 -oE "\"$1\" *: *[0-9.]+" | grep -oE '[0-9.]+$' | sed 's/\..*//'; }
+number() { grep -m1 -oE "\"$1\" *: *-?[0-9.]+" | grep -oE -e '-?[0-9.]+$' | sed 's/\..*//'; }
 touch_path() {
   post "/session/$S/actions" "{\"actions\":[{\"type\":\"pointer\",\"id\":\"finger\",\"parameters\":{\"pointerType\":\"touch\"},\"actions\":[{\"type\":\"pointerMove\",\"duration\":0,\"x\":$1,\"y\":$2},{\"type\":\"pointerDown\",\"button\":0},{\"type\":\"pause\",\"duration\":120},{\"type\":\"pointerMove\",\"duration\":300,\"x\":$3,\"y\":$4},{\"type\":\"pointerUp\",\"button\":0}]}]}" > /dev/null
 }
+# tap_button <label>: a touch on the center of the button of the label (LIKE: ? for the typographic apostrophe of iOS),
+# when it is on the screen: the buttons of the panes before stay in the tree out of it
 tap_button() {
-  E=$(post "/session/$S/element" "{\"using\":\"predicate string\",\"value\":\"type == 'XCUIElementTypeButton' AND label == '$1'\"}" | grep -m1 -oE '"ELEMENT" : "[^"]+"' | cut -d'"' -f4)
+  E=$(post "/session/$S/element" "{\"using\":\"predicate string\",\"value\":\"type == 'XCUIElementTypeButton' AND label LIKE '$1'\"}" | grep -m1 -oE '"ELEMENT" : "[^"]+"' | cut -d'"' -f4)
   test -n "$E" || return 1
   R=$(curl -s -m 30 "$w/session/$S/element/$E/rect")
-  x=$(($(echo "$R" | number x) + $(echo "$R" | number width) / 2))
-  y=$(($(echo "$R" | number y) + $(echo "$R" | number height) / 2))
+  rx=$(echo "$R" | number x)
+  ry=$(echo "$R" | number y)
+  test -n "$rx" && test -n "$ry" || return 1
+  x=$((rx + $(echo "$R" | number width) / 2))
+  y=$((ry + $(echo "$R" | number height) / 2))
+  test "$x" -gt 0 && test "$y" -gt 0 && test "$x" -lt "${W:-100000}" && test "$y" -lt "${H:-100000}" || return 1
   touch_path "$x" "$y" "$x" "$y"
+}
+# tap_pane: the first button of the list on the screen: the panes the skip keys leave ("Continue" of Liquid Glass of
+# iOS 27) and "iPhone Partially Set Up"
+tap_pane() {
+  while IFS= read -r b; do
+    if tap_button "$b" < /dev/null; then
+      echo "  the Setup Assistant: $b"
+      return 0
+    fi
+  done << 'BUTTONS'
+Continue
+Not Now
+Skip
+Get Started
+Continue with Partial Setup
+Agree
+Done
+Set Up Later in Settings
+Don?t Use
+Later
+BUTTONS
+  return 1
 }
 session() {
   S=$(post /session '{"capabilities":{"alwaysMatch":{"shouldWaitForQuiescence":false}}}' | grep -m1 -oE '[A-F0-9]{8}-[A-F0-9-]{27}')
@@ -816,20 +924,22 @@ session() {
   W=$(echo "$Z" | number width)
   H=$(echo "$Z" | number height)
 }
+# while the Setup Assistant is the active app, also after SetupDone (iOS 27 shows its last panes then)
 i=0
-while ! setup_done; do
+while test "$i" -lt 20; do
   i=$((i + 1))
-  test "$i" -le 8 || break
   session
   post "/session/$S/wda/pressButton" '{"name":"home"}' > /dev/null
   sleep 1
-  if curl -s -m 30 "$w/wda/activeAppInfo" | grep -q '"bundleId" : "com.apple.purplebuddy"'; then
-    tap_button "Continue with Partial Setup" && echo "  the Setup Assistant: Continue with Partial Setup"
+  if curl -s -m 30 "$w/wda/activeAppInfo" | grep -q '"bundleId" *: *"com.apple.purplebuddy"'; then
+    tap_pane || true
+  elif setup_done; then
+    break
   else
     # Hello of the Setup Assistant: swipe up
-    tap_button "OK" || touch_path "$((W / 2))" "$((H - 6))" "$((W / 2))" "$((H * 3 / 10))"
+    tap_button "OK" || touch_path "$((${W:-0} / 2))" "$((${H:-0} - 6))" "$((${W:-0} / 2))" "$((${H:-0} * 3 / 10))"
   fi
-  sleep 8
+  sleep 6
 done
 session
 # "No SIM Available" after the Setup Assistant
@@ -838,15 +948,109 @@ post "/session/$S/wda/pressButton" '{"name":"home"}' > /dev/null
 if ! setup_done; then
   echo "  WARNING: the Setup Assistant is not finished: check the screen of the device"
 fi
-# the device is ready when an app starts (the Setup Assistant in the way: FBSOpenApplicationServiceErrorDomain)
+# the device is ready when an app starts: a session without an app starts in the Setup Assistant too, an app does not
+# (FBSOpenApplicationServiceErrorDomain), nor with the display off
 S=$(post /session '{"capabilities":{"alwaysMatch":{"bundleId":"com.apple.Preferences"}}}' | grep -m1 -oE '[A-F0-9]{8}-[A-F0-9-]{27}')
 if test -n "$S"; then
   echo "  the apps start: the device is ready"
   post "/session/$S/wda/pressButton" '{"name":"home"}' > /dev/null
   curl -s -m 30 -X DELETE "$w/session/$S" > /dev/null
 else
-  echo "  WARNING: the apps do not start, the Setup Assistant may be in the way: check the screen of the device"
+  echo "  the apps do not start: the Setup Assistant is in the way or the display of the device is off"
+  exit 3
 fi
+EOF
+}
+
+# mdm_ios_finish: the finish step of supervise (mdm_finish_setup), out of the lock of the device; when WebDriverAgent
+# cannot launch or the apps do not start, the device restarts once (mdm_ios_restart) and the finish runs again; supervise
+# again restarts it too (no erase)
+mdm_ios_finish() {
+  local status=0
+  mdm_finish_setup || status=$?
+  [[ "$status" -eq 2 ]] || return 0
+  ui_info "Restarting the device once"
+  status=0
+  if with_device_lock "$dev_udid" mdm_ios_restart; then
+    mdm_finish_setup || status=$?
+  else
+    status=2
+  fi
+  if [[ "$status" -eq 2 ]]; then
+    ui_warn "The device is enrolled, but WebDriverAgent cannot launch or the apps do not start: wake the display of the device (its side button) and touch 'Continue with Partial Setup' if it shows it, else restart the device: supervise again restarts it without an erase" \
+      "./zebrunner.sh mdm supervise ${dev_device_name}"
+  fi
+  return 0
+}
+
+# mdm_bus_hold: the USB of the device for a one-shot container of supervise: on Linux MDM_BUS_ARGS (the whole bus of the
+# device: it restarts on it with other numbers, and its pairing records), the other iPhones of the bus locked and their
+# containers stopped (MDM_STOPPED: the usbmuxd of the container takes every iPhone of its bus); the containers of the
+# device are removed (they keep the USB device of their creation)
+MDM_BUS_ARGS=()
+MDM_STOPPED=()
+mdm_bus_hold() {
+  local neighbors=()
+  local id
+  MDM_BUS_ARGS=()
+  MDM_STOPPED=()
+  if [[ "$FARM_OS" != "macos" ]]; then
+    local bus
+    bus="$(mdm_bus)"
+    if [[ -z "$bus" ]]; then
+      ui_fail "/dev/${dev_container} is not a USB device: reconnect it"
+      return 1
+    fi
+    MDM_BUS_ARGS=(--device-cgroup-rule='c 189:* rmw' -v "${bus}:${bus}" -v "${dev_container}-lockdown:/var/lib/lockdown")
+    while IFS= read -r id; do
+      [[ -n "$id" ]] && neighbors+=("$id")
+    done < <(mdm_neighbors "$bus")
+    if [[ "${#neighbors[@]}" -gt 0 ]]; then
+      ui_info "The other iPhones of the USB bus ${bus} stop meanwhile: ${neighbors[*]}"
+      if ! mdm_neighbors_lock "${neighbors[@]}"; then
+        mdm_neighbors_unlock
+        return 1
+      fi
+    fi
+  fi
+  [[ -n "$(mdm_containers remove "$dev_udid")" ]] && ui_info "The containers of the device are removed"
+  while IFS= read -r id; do
+    [[ -n "$id" ]] && MDM_STOPPED+=("$id")
+  done < <(mdm_containers stop "${neighbors[@]+"${neighbors[@]}"}")
+  [[ "${#MDM_STOPPED[@]}" -gt 0 ]] && ui_info "The containers of the neighbors are stopped: ${#MDM_STOPPED[@]} device(s)"
+  return 0
+}
+
+# mdm_bus_release: the end of mdm_bus_hold: the containers of the neighbors start again, their locks are released, the
+# containers of the device are created again (a new device gets them too) once it stays on the bus
+mdm_bus_release() {
+  [[ "${#MDM_STOPPED[@]}" -gt 0 ]] && ui_info "Starting the containers of the neighbors again"
+  mdm_containers start "${MDM_STOPPED[@]+"${MDM_STOPPED[@]}"}"
+  mdm_neighbors_unlock
+  mdm_usb_settled
+  ui_info "Creating the containers of the device"
+  mdm_containers start "$dev_udid"
+}
+
+# mdm_ios_restart: restarts the device in a one-shot iOS connector (ios reboot) with the USB of mdm_bus_hold
+mdm_ios_restart() {
+  mdm_bus_hold || return 1
+  local status=0
+  mdm_restart_script | mdm_one_shot "${IOS_CONNECTOR_IMAGE}:${IOS_CONNECTOR_VERSION}" "${MDM_BUS_ARGS[@]+"${MDM_BUS_ARGS[@]}"}" || status=$?
+  mdm_bus_release
+  return "$status"
+}
+
+# mdm_restart_script: the script of the one-shot iOS connector of mdm_ios_restart
+mdm_restart_script() {
+  echo "u='${dev_udid}'"
+  mdm_supervise_mux
+  mdm_supervise_helpers
+  cat << 'EOF'
+mux
+wait_on 30
+step "restarting the device"
+restart || exit 1
 EOF
 }
 
@@ -867,56 +1071,25 @@ mdm_ios_supervise() {
   (umask 077 && mdm_wifi_profile > "${work}/wifi.mobileconfig")
   chmod 644 "${work}/supervision.p12" "${work}/supervision.der" "${work}/wifi.mobileconfig"
 
-  local usb_args=()
-  local neighbors=()
-  local stopped=()
-  local id
-  if [[ "$FARM_OS" != "macos" ]]; then
-    local bus
-    bus="$(mdm_bus)"
-    if [[ -z "$bus" ]]; then
-      ui_fail "/dev/${dev_container} is not a USB device: reconnect it"
-      return 1
-    fi
-    usb_args=(--device-cgroup-rule='c 189:* rmw' -v "${bus}:${bus}" -v "${dev_container}-lockdown:/var/lib/lockdown")
-    while IFS= read -r id; do
-      [[ -n "$id" ]] && neighbors+=("$id")
-    done < <(mdm_neighbors "$bus")
-    if [[ "${#neighbors[@]}" -gt 0 ]]; then
-      ui_info "The other iPhones of the USB bus ${bus} stop meanwhile: ${neighbors[*]}"
-      mdm_neighbors_lock "${neighbors[@]}" || return 1
-    fi
-  fi
-  # the device restarts on the bus with other numbers: its containers are created again at the end, the ones of the
-  # neighbors only stop
-  [[ -n "$(mdm_containers remove "$dev_udid")" ]] && ui_info "The containers of the device are removed"
-  while IFS= read -r id; do
-    [[ -n "$id" ]] && stopped+=("$id")
-  done < <(mdm_containers stop "${neighbors[@]+"${neighbors[@]}"}")
-  [[ "${#stopped[@]}" -gt 0 ]] && ui_info "The containers of the neighbors are stopped: ${#stopped[@]} device(s)"
-
+  mdm_bus_hold || return 1
   local status=0
   local image="${IOS_CONNECTOR_IMAGE}:${IOS_CONNECTOR_VERSION}"
-  mdm_supervise_script | mdm_one_shot "$image" "${usb_args[@]+"${usb_args[@]}"}" -v "${work}:/mdm:ro" || status=$?
+  mdm_supervise_script | mdm_one_shot "$image" "${MDM_BUS_ARGS[@]+"${MDM_BUS_ARGS[@]}"}" -v "${work}:/mdm:ro" || status=$?
   if [[ "$status" -eq 0 ]]; then
     ui_info "Getting the enrollment profile from the MDM"
     if mdm_call GET "/mdm/enroll?udid=$(mdm_query "$dev_udid")&name=$(mdm_query "$dev_device_name")" "${work}/enroll.mobileconfig"; then
       chmod 644 "${work}/enroll.mobileconfig"
-      MDM_PROFILE_TRIES=8 mdm_ios_script | mdm_one_shot "$image" "${usb_args[@]+"${usb_args[@]}"}" -v "${work}:/mdm:ro" || status=1
+      MDM_PROFILE_TRIES=8 mdm_ios_script | mdm_one_shot "$image" "${MDM_BUS_ARGS[@]+"${MDM_BUS_ARGS[@]}"}" -v "${work}:/mdm:ro" || status=1
     else
       status=1
     fi
   fi
-
-  [[ "${#stopped[@]}" -gt 0 ]] && ui_info "Starting the containers of the neighbors again"
-  mdm_containers start "${stopped[@]+"${stopped[@]}"}"
-  mdm_neighbors_unlock
-  # the containers of the device, new (a new device gets them too) once it stays on the bus
-  mdm_usb_settled
-  ui_info "Creating the containers of the device"
-  mdm_containers start "$dev_udid"
+  mdm_bus_release
   if [[ "$status" -eq 0 ]]; then
     ui_ok "Supervised and enrolled: ./zebrunner.sh mdm status ${dev_device_name} shows it"
+  elif [[ "$status" -eq 12 ]]; then
+    ui_fail "Developer Mode stays off: the device is supervised (erased when it was not), but not enrolled; supervise without --force continues it (no erase), or turn Developer Mode on at the device (Settings, Privacy & Security) first" \
+      "./zebrunner.sh mdm supervise ${dev_device_name}"
   fi
   return "$status"
 }
@@ -1047,7 +1220,7 @@ mdm_main() {
       failures+=("$dev_device_name")
     elif [[ "$action" == "supervise" ]]; then
       # out of the lock: the jobs of udev of the device (its USB device changed) run meanwhile
-      mdm_finish_setup
+      mdm_ios_finish
     fi
   done
   if [[ -n "$listener" ]]; then
