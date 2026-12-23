@@ -11,7 +11,7 @@ UPLOADER_IMAGE: public.ecr.aws/zebrunner/uploader
 UPLOADER_VERSION: 3.6.2
 
 IOS_CONNECTOR_IMAGE: public.ecr.aws/zebrunner/mcloud-ios-connector
-IOS_CONNECTOR_VERSION: 2.1
+IOS_CONNECTOR_VERSION: 2.1.1
 
 ANDROID_CONNECTOR_IMAGE: public.ecr.aws/zebrunner/mcloud-android-connector
 ANDROID_CONNECTOR_VERSION: 2.0.2
