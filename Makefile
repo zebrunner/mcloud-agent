@@ -30,7 +30,7 @@ check: ## the linters and all tests on this machine, then in the Linux docker im
 lint: $(VENV)/.installed ## the linters (tests/lint.sh)
 	tests/lint.sh
 
-test: $(VENV)/.installed ## all tests (tests/run_all.sh), the tests of another OS skip themselves
+test: $(VENV)/.installed ## all tests in parallel (tests/run_all.sh, TEST_JOBS at once: the CPUs by default), the tests of another OS skip themselves
 	tests/run_all.sh
 
 docker: ## the linters and all tests in the Linux image of tests/Dockerfile (Linux branches on macOS)

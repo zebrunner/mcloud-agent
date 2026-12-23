@@ -50,6 +50,25 @@ STF_MEMORY_LIMIT: 1g
 CONNECTOR_MEMORY_LIMIT: 512m
 UPLOADER_MEMORY_LIMIT: 512m
 
+# The variables of the containers of the devices (README.md#container-variables): the defaults of the agent of every
+# map, the maps of config/settings.yml (APPIUM_ENV, ...) are merged over them, the env of a device over both. Set the
+# maps in config/settings.yml, not these ones: a line of config/settings.yml replaces a whole map of here. The farms
+# record the videos with the card of the session and the time stamps of the frames (RECORDING_CARD: "false" of
+# APPIUM_ENV turns one off)
+APPIUM_ENV_DEFAULTS:
+  RECORDING_CARD: "true"
+  RECORDING_TIMESTAMP: "true"
+UPLOADER_ENV_DEFAULTS: {}
+STF_ENV_DEFAULTS: {}
+IOS_CONNECTOR_ENV_DEFAULTS: {}
+ANDROID_CONNECTOR_ENV_DEFAULTS: {}
+# the maps of config/settings.yml (config/settings.yml.original documents their variables)
+APPIUM_ENV: {}
+UPLOADER_ENV: {}
+STF_ENV: {}
+IOS_CONNECTOR_ENV: {}
+ANDROID_CONNECTOR_ENV: {}
+
 # How long in seconds an iOS device (usb, wireless) may stay unavailable before its connector stops
 # (DEVICE_UNAVAILABLE_TIMEOUT of mcloud-ios-connector, 600 by default; 0: forever): empty is the default of the
 # connector, unavailable_timeout of a device overrides it. A wireless device is awaited that long (README.md#wireless-devices)
@@ -156,6 +175,22 @@ BACKUP_KEEP: 7
 # min_port and max_port (and adb_port of a USB Android device, wda_port of an iOS simulator on macOS) takes them from
 # this range, the ports of its last deploy (common_devices_file) are kept; empty: the ports are the settings of the devices
 DEVICE_PORTS: ""
+
+# the variables of the containers of the checks and of the env files of the deploy (roles/common/files/container_env.py):
+# the maps of the settings with their defaults of the agent, the devices with their env
+common_container_env:
+  settings:
+    APPIUM_ENV_DEFAULTS: "{{ APPIUM_ENV_DEFAULTS }}"
+    UPLOADER_ENV_DEFAULTS: "{{ UPLOADER_ENV_DEFAULTS }}"
+    STF_ENV_DEFAULTS: "{{ STF_ENV_DEFAULTS }}"
+    IOS_CONNECTOR_ENV_DEFAULTS: "{{ IOS_CONNECTOR_ENV_DEFAULTS }}"
+    ANDROID_CONNECTOR_ENV_DEFAULTS: "{{ ANDROID_CONNECTOR_ENV_DEFAULTS }}"
+    APPIUM_ENV: "{{ APPIUM_ENV }}"
+    UPLOADER_ENV: "{{ UPLOADER_ENV }}"
+    STF_ENV: "{{ STF_ENV }}"
+    IOS_CONNECTOR_ENV: "{{ IOS_CONNECTOR_ENV }}"
+    ANDROID_CONNECTOR_ENV: "{{ ANDROID_CONNECTOR_ENV }}"
+  devices: "{{ devices | default([], true) }}"
 
 # the devices of zebrunner-farm rendered by the deploy (roles/common/templates/mcloud-devices.txt): the ports of the
 # last deploy of the devices

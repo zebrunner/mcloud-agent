@@ -38,6 +38,11 @@ settings='{"MCLOUD_NODE_TOKEN": "token", "STF_PROVIDER_HOST": "10.1.1.1", "PUBLI
   "STF_ZMQ_CURVE_SERVER_PUBLIC_KEY": "server-key", "STF_ZMQ_CURVE_SECRET_KEY": "secret-key", "S3_BUCKET": "bucket",
   "S3_TENANT": "tenant", "S3_SECRET": "s3 $ecret", "WDA_FILE": "/opt/wda.ipa", "REMOTE_CONNECT_HOST": "relay.example.com"}'
 
+# the variables of the containers (README.md#container-variables): the uploaders wait longer (docker stop too), the
+# connector of a device polls adb less often
+container_env='{"UPLOADER_ENV": {"FINISH_TIMEOUT": 300},
+  "devices": [{"id": "R28M1384YQY", "name": "Galaxy", "os": "android", "env": {"connector": {"ADB_POLLING_SEC": "10"}}}]}'
+
 # golden <devices|mac-devices>: the calls, the output and the status of the commands; the paths of the test and the
 # time of a group replaced
 golden() {
@@ -46,9 +51,11 @@ golden() {
   # the Developer Disk Images of the deploy: the connectors of the iOS devices mount them
   mkdir -p "${WORK}/ddi"
   render_farm "$role" "${WORK}/farm.env" --extra-vars "$settings" --extra-vars "DDI_DIR=${WORK}/ddi" || return 1
+  # the variables of the containers: the defaults of the agent, a map of the farm and a device with its own
+  render_container_env "$container_env" || return 1
   # the user of the deploy is the one of the test
   sed -i.bak -e "s|^MCLOUD_DEVICES=.*|MCLOUD_DEVICES=${WORK}/devices.txt|" -e "s|^HOST_SSH_USER=.*|HOST_SSH_USER=tester|" "${WORK}/farm.env"
-  for args in "start R28M1384YQY" "start WiFi" "start iPhone_8_Plus" "start AppleTV" "start iPhoneWiFi" "start Emu" \
+  for args in "start Galaxy --dry-run" "start R28M1384YQY" "start WiFi" "start iPhone_8_Plus" "start AppleTV" "start iPhoneWiFi" "start Emu" \
     "start Sim" "start" "stop" "restart android" "down ios" "status"; do
     reset_calls
     echo "### zebrunner-farm ${args}"
