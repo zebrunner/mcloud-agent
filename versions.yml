@@ -14,7 +14,7 @@ IOS_CONNECTOR_IMAGE: public.ecr.aws/zebrunner/mcloud-ios-connector
 IOS_CONNECTOR_VERSION: 2.1.1
 
 ANDROID_CONNECTOR_IMAGE: public.ecr.aws/zebrunner/mcloud-android-connector
-ANDROID_CONNECTOR_VERSION: 2.0.2
+ANDROID_CONNECTOR_VERSION: 2.0.3
 
 # the tools of the encrypted backup (README.md#encrypted-backup): tar of the docker volumes, age when the host has none
 ALPINE_IMAGE: alpine

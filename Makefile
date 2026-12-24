@@ -22,7 +22,7 @@ $(VENV)/.installed: tests/requirements-lint.txt
 	touch $@
 # <<< mcloud-conventions
 
-.PHONY: help check lint test docker attest-macos
+.PHONY: help check lint test docker release attest-macos
 
 check: ## the linters and all tests on this machine, then in the Linux docker image; every step runs, the failed ones fail the target
 	@status=0; for target in lint test docker; do $(MAKE) --no-print-directory $$target || status=1; done; exit $$status
@@ -36,6 +36,9 @@ test: $(VENV)/.installed ## all tests in parallel (tests/run_all.sh, TEST_JOBS a
 docker: ## the linters and all tests in the Linux image of tests/Dockerfile (Linux branches on macOS)
 	docker build --quiet --tag mcloud-agent-tests tests
 	docker run --rm --volume "$(CURDIR)":/repo:ro mcloud-agent-tests bash -c '/repo/tests/lint.sh && /repo/tests/run_all.sh'
+
+release: ## the pull request of a release into main: make release VERSION=<X.Y or X.Y.Z>
+	tests/release.sh "$(VERSION)"
 
 attest-macos: ## the macOS tests of CI on this Mac (make lint test) of the pushed HEAD, PR=<number> or REF=<ref>, then the commit status tests (macos-local) for CI
 	tests/attest-macos.sh

@@ -261,6 +261,34 @@ output="$(farm devices | tr -s ' \n' '  ')"
 check_contains "help describes the devices argument" "Devices: udid or name of a whitelisted device, a group: ios, android, usb" "$output"
 check_contains "help describes the exclusion" "-x, -e, --exclude <devices>" "$output"
 
+section "the version of the agent folder"
+# the banner of help: the release of the checkout of git (its tag), else develop-<sha>
+git_agent() {
+  git -C "${WORK}/agent-git" -c user.name=test -c user.email=test@example.com "$@"
+}
+if ! command -v git > /dev/null 2>&1; then
+  skip_check "the version of the agent folder" "no git"
+else
+  mkdir -p "${WORK}/agent-git"
+  git_agent init --quiet
+  git_agent commit --quiet --allow-empty -m first
+  cp "${WORK}/farm-devices.env" "${WORK}/farm-devices.env.saved"
+  sed -i.bak "s|^ZEBRUNNER_MCLOUD_AGENT_DIR=.*|ZEBRUNNER_MCLOUD_AGENT_DIR=${WORK}/agent-git|" "${WORK}/farm-devices.env"
+  check_contains "a commit: develop-<sha>" "MCloud Agent develop-$(git_agent rev-parse --short=7 HEAD)" "$(farm devices help | head -n 3)"
+  git_agent tag 3.5
+  check_contains "a release: its tag" "MCloud Agent 3.5" "$(farm devices help | head -n 3)"
+  git_agent tag -d 3.5 > /dev/null
+  git_agent tag v3.6
+  git_agent tag 3.6-rc1
+  check_contains "a tag that is not a release: develop-<sha>" "MCloud Agent develop-$(git_agent rev-parse --short=7 HEAD)" \
+    "$(farm devices help | head -n 3)"
+  git_agent tag 3.6
+  git_agent commit --quiet --allow-empty -m second
+  check_contains "a commit after a release: develop-<sha>" "MCloud Agent develop-$(git_agent rev-parse --short=7 HEAD)" \
+    "$(farm devices help | head -n 3)"
+  mv "${WORK}/farm-devices.env.saved" "${WORK}/farm-devices.env"
+fi
+
 section "the output without a terminal"
 # udev, systemd and launchd run zebrunner-farm without a terminal: plain text, a line per container
 setup_case
