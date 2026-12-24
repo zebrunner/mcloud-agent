@@ -43,8 +43,17 @@ settings='{"MCLOUD_NODE_TOKEN": "token", "STF_PROVIDER_HOST": "10.1.1.1", "PUBLI
 container_env='{"UPLOADER_ENV": {"FINISH_TIMEOUT": 300},
   "devices": [{"id": "R28M1384YQY", "name": "Galaxy", "os": "android", "env": {"connector": {"ADB_POLLING_SEC": "10"}}}]}'
 
-# golden <devices|mac-devices>: the calls, the output and the status of the commands; the paths of the test and the
-# time of a group replaced
+# the images of versions.yml are <image>:<NAME_VERSION> in the golden files, so a new version (develop-latest of
+# develop, the releases of make release) changes none of them
+versions=()
+for name in DEVICE APPIUM UPLOADER IOS_CONNECTOR ANDROID_CONNECTOR; do
+  image="$(sed -n "s/^${name}_IMAGE: *//p" "${REPO}/versions.yml")"
+  version="$(sed -n "s/^${name}_VERSION: *//p" "${REPO}/versions.yml")"
+  versions+=(-e "s|${image//./\\.}:${version//./\\.}|${image}:<${name}_VERSION>|g")
+done
+
+# golden <devices|mac-devices>: the calls, the output and the status of the commands; the paths of the test, the
+# versions of the images and the time of a group replaced
 golden() {
   local role="$1"
   local args
@@ -66,7 +75,7 @@ golden() {
     echo "### status $?"
     echo "### calls"
     cat "${WORK}/calls.log" 2> /dev/null
-  done | sed -e "s|${WORK}|<work>|g" -e "s|${REPO}|<agent>|g" -e 's/done in [0-9][0-9a-z ]*$/done in <time>/'
+  done | sed -e "s|${WORK}|<work>|g" -e "s|${REPO}|<agent>|g" -e 's/done in [0-9][0-9a-z ]*$/done in <time>/' "${versions[@]}"
 }
 
 for role in devices mac-devices; do
