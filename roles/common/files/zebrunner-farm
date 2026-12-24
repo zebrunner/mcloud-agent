@@ -3018,16 +3018,21 @@ farm_is_command() {
   return 1
 }
 
-# farm_version: the version of the agent folder (git describe), nothing when git does not know it; the git of macOS
-# without the command line tools would ask to install them
+# farm_version: the version of the agent folder: its release (a tag X.Y or X.Y.Z of the commit), else develop-<sha>
+# (the first 7 characters of the commit, as the label of the images of develop); nothing when git does not know it; the
+# git of macOS without the command line tools would ask to install them
 farm_version() {
   local version
   [[ -d "${ZEBRUNNER_MCLOUD_AGENT_DIR}/.git" || -f "${ZEBRUNNER_MCLOUD_AGENT_DIR}/.git" ]] || return 0
   if [[ "$FARM_OS" == "macos" ]] && ! xcode-select -p > /dev/null 2>&1; then
     return 0
   fi
-  version="$(git -C "$ZEBRUNNER_MCLOUD_AGENT_DIR" describe --tags --always 2> /dev/null)" || return 0
-  [[ -z "$version" ]] || echo "MCloud Agent ${version}"
+  if version="$(git -C "$ZEBRUNNER_MCLOUD_AGENT_DIR" describe --tags --exact-match --match '[0-9]*' HEAD 2> /dev/null)" &&
+    [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+    echo "MCloud Agent ${version}"
+  elif version="$(git -C "$ZEBRUNNER_MCLOUD_AGENT_DIR" rev-parse --short=7 HEAD 2> /dev/null)" && [[ -n "$version" ]]; then
+    echo "MCloud Agent develop-${version}"
+  fi
 }
 
 # farm_help: the commands, the options, the device selectors and examples
