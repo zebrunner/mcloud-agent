@@ -306,8 +306,8 @@ check_contains "a long container name stays on the line of its action" \
 echo '"USB Serial Number" = "d6afc6b3a65584ca0813eb8957c6479b9b6ebb11"' > "${WORK}/usb"
 output="$(farm mac-devices start iPhone_8_Plus)"
 check_contains "the facts of the device under its title" "    WDA      /dev/null (com.facebook.WebDriverAgentRunner.xctrunner)" "$output"
-check_contains "the line of a long container name is not wrapped in a log" \
-  "   ok   created  ${IPHONE}-connector  id-${IPHONE:0:9}" "$output"
+check "the line of a long container name is not wrapped in a log, without the id of the container" "1" \
+  "$(grep -cxF "   ok   created  ${IPHONE}-connector" <<< "$output")"
 
 section "a group of devices"
 for role in devices mac-devices; do
@@ -579,6 +579,16 @@ if tty_run true > /dev/null 2>&1 < /dev/null; then
   check_contains "the secrets reach docker from the background" "|NODE_REGISTRATION_TOKEN=tty-token|" \
     "$(run_env device-WiFi-192.168.1.50-appium)"
   check_not_contains "the secrets are no argument of docker" "tty-token" "$(cat "${WORK}/calls.log")"
+  check_not_contains "a terminal has no id of the container" "id-device-" "$output"
+  setup_case
+  # a narrow terminal: the volume and the network have the name of the device, what they are goes under it
+  output="$(tty_run env -i HOME="$WORK" PATH="${WORK}/bin:/usr/bin:/bin:/usr/sbin:/sbin" TERM=xterm-256color COLUMNS=50 \
+    STUB_DIR="$WORK" MCLOUD_LOCK_DIR="$WORK" ZEBRUNNER_FARM_ENV="${WORK}/farm-devices.env" /bin/bash "$FARM_SCRIPT" \
+    down WiFi < /dev/null 2>&1 | sed $'s/\033\\[[0-9;]*m//g; s/\r$//')"
+  check_contains "a narrow terminal: the volume of the logs under its name" \
+    $'removed  device-WiFi-192.168.1.50\n             volume of the logs' "$output"
+  check_contains "a narrow terminal: the network of the device under its name" \
+    $'removed  device-WiFi-192.168.1.50\n             network of the device' "$output"
   setup_case
   printf '%s\n' "device-WiFi-192.168.1.50-connector running" > "${WORK}/docker_ps"
   # the code runs in the bash of the terminal: $1 and $2 are its arguments

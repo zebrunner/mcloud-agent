@@ -762,23 +762,35 @@ farm_status() {
 }
 
 # container_line <ok|info|warn|fail> <action> <name> [<detail>] [<fix>]: the line of a container (or of the volume of
-# the logs): the action aligned and the full name (docker logs <name>); the detail (e.g. the short id) muted when it
-# fits, the error of docker after the name of a failure, which marks the device as failed (DEVICE_FAILED)
+# the logs, of the network of the device): the action aligned and the full name (docker logs <name>); the detail (what
+# the volume and the network are, they have the name of the device) muted after the name, under it at a terminal when
+# the line is too long; the error of docker after the name of a failure, which marks the device as failed
+# (DEVICE_FAILED)
 container_line() {
   local kind="$1"
   local name="$3"
   local detail="${4:-}"
   local text
+  local under=""
+  # the columns of the dot of ui_status ('   * '), of its word without colors ('   ok   ')
+  local mark=5
+  [[ "$UI_COLOR_ON" -eq 1 ]] || mark=8
   text="$(ui_pad "$2" 7) ${name}"
   if [[ "$kind" == "fail" ]]; then
     DEVICE_FAILED="true"
     [[ -z "$detail" ]] || text+=": ${detail}"
   elif [[ -n "$detail" ]]; then
-    if [[ "$UI_TTY" -ne 1 || $((${#text} + 2 + ${#detail} + ${#UI_MUTED} + ${#UI_RESET})) -le $((UI_WIDTH - 6)) ]]; then
+    # ui_wrap of ui_status counts the colors too: a longer line would be wrapped at the spaces of the detail
+    if [[ "$UI_TTY" -ne 1 || $((mark + ${#text} + 2 + ${#detail} + ${#UI_MUTED} + ${#UI_RESET})) -le $((UI_WIDTH + 2)) ]]; then
       text+="  ${UI_MUTED}${detail}${UI_RESET}"
+    else
+      under="$detail"
     fi
   fi
   farm_status "$kind" "$text" "${5:-}"
+  if [[ -n "$under" ]]; then
+    printf '%s%s%s%s\n' "$(ui_repeat ' ' $((mark + 8)))" "$UI_MUTED" "$under" "$UI_RESET"
+  fi
 }
 
 # the output of the last docker_spin: stdout and stderr of its command
@@ -971,7 +983,7 @@ ensure_container() {
       [[ -z "$env_file" ]] || container_env_lines "$env_file"
     elif docker_spin "creating  ${name}" docker run "$mode" --name "$name" "${@:1:$(($# - 1))}" \
       "${env_args[@]+"${env_args[@]}"}" "${@: -1}"; then
-      container_line ok created "$name" "$(tail -n 1 <<< "$SPIN_OUTPUT" | cut -c 1-12)"
+      container_line ok created "$name"
     else
       container_line fail "NOT created" "$name" "$(tail -n 1 <<< "$SPIN_OUTPUT")" \
         "the cause above, then: zebrunner-farm restart ${dev_device_name}"
