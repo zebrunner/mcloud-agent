@@ -2,13 +2,13 @@
 # tests/release_pins.sh <version>: the hook of make release (tests/release.sh, CONVENTIONS.md#versions), run at the top
 # of the worktree of the branch release-<version>: DEVICE_VERSION, APPIUM_VERSION, IOS_CONNECTOR_VERSION and
 # ANDROID_CONNECTOR_VERSION of versions.yml are pinned to the latest releases of mcloud-device, appium,
-# mcloud-ios-connector and mcloud-android-connector (the highest tag of numbers of each one); UPLOADER_VERSION is a
-# release already (artifacts-uploader has no develop-latest). develop takes develop-latest and never gets the pins
+# mcloud-ios-connector and mcloud-android-connector (the GitHub release marked Latest of each one); UPLOADER_VERSION is
+# a release already (artifacts-uploader has no develop-latest). develop takes develop-latest and never gets the pins
 # (README.md#development). The STF of the pinned mcloud-device (the FROM of its Dockerfile at its release) must be
-# TAG_STF of the latest release of mcloud (its .env.original at its highest tag of numbers): the release order is stf,
-# mcloud-device, mcloud, then mcloud-agent. It fails, and changes nothing, when a repository has no release, the image
-# of a release is not published or the STF of mcloud-device and mcloud differ. The golden files of the tests name the
-# images by <NAME_VERSION>: a pin changes none of them. The changes are left to tests/release.sh, which commits them.
+# TAG_STF of the latest release of mcloud (its .env.original at the tag of its latest release): the release order is
+# stf, mcloud-device, mcloud, then mcloud-agent. It fails, and changes nothing, when a repository has no release, the
+# image of a release is not published or the STF of mcloud-device and mcloud differ. The golden files of the tests name
+# the images by <NAME_VERSION>: a pin changes none of them. The changes are left to tests/release.sh, which commits them.
 # Keep it compatible with the macOS system bash 3.2.
 
 # the pins: <variable of versions.yml> <repository> <image>, one a line
@@ -19,6 +19,10 @@ ANDROID_CONNECTOR_VERSION zebrunner/mcloud-android-connector public.ecr.aws/zebr
 VERSIONS=versions.yml
 MCLOUD_REPO=zebrunner/mcloud
 DEVICE_REPO=zebrunner/mcloud-device
+# the tag of the latest release of a repository (the GitHub release marked Latest: published, not a draft, not a
+# prerelease), null without a release; the same as tests/release.sh
+# shellcheck disable=SC2016 # the variables of GraphQL
+LATEST_QUERY='query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { latestRelease { tagName } } }'
 # the STF base image of a release of mcloud-device: pinned by its tag and digest (the hook of mcloud-device)
 STF_FROM='^FROM public\.ecr\.aws/zebrunner/stf:([0-9]+(\.[0-9]+)*)@sha256:[0-9a-f]{64}( |$)'
 
@@ -50,17 +54,14 @@ greater() {
   return 1
 }
 
-# latest_release <repository>: the highest tag of numbers of the repository of GitHub
+# latest_release <repository>: the latest release of the repository of GitHub, its GitHub release marked Latest
+# (CONVENTIONS.md#versions); a tag without a GitHub release or an older release of an earlier numbering is not one
 latest_release() {
-  local tags tag latest=""
-  tags="$(gh api --paginate "repos/$1/tags?per_page=100" --jq '.[].name')" || die "the tags of $1 are not read: gh auth status"
-  while read -r tag; do
-    [[ "$tag" =~ ^[0-9]+(\.[0-9]+)*$ ]] || continue
-    if [[ -z "$latest" ]] || greater "$tag" "$latest"; then
-      latest="$tag"
-    fi
-  done <<< "$tags"
-  [[ -n "$latest" ]] || die "$1 has no release (a tag X.Y or X.Y.Z): release it first"
+  local latest
+  latest="$(gh api graphql -f owner="${1%/*}" -f name="${1#*/}" -f query="$LATEST_QUERY" \
+    --jq '.data.repository.latestRelease.tagName // ""')" || die "the latest release of $1 is not read: gh auth status"
+  [[ "$latest" =~ ^[0-9]+(\.[0-9]+)*$ ]] ||
+    die "$1 has no release (its latest GitHub release is not a tag X.Y or X.Y.Z: '${latest}'): release it first"
   echo "$latest"
 }
 
