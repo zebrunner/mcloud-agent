@@ -155,6 +155,15 @@ S3_REGION:
 # ./zebrunner.sh autostart enable and disable change it at once and write this line too
 AUTOSTART: true
 
+# [OPTIONAL] The metrics of the devices of this host for Prometheus (README.md#metrics), off by default. true: the deploy
+# runs the exporter (Linux: the service mcloud-metrics.service, macOS: the launch agent ZebrunnerMetrics.plist) on
+# METRICS_ADDRESS:METRICS_PORT for METRICS_TOKEN as Bearer, at least 32 letters, digits and ._~+/=- (openssl rand -hex
+# 24); false: it removes it. METRICS_ADDRESS: an address of this host the scrapes come to, 0.0.0.0 for every one
+# METRICS_ENABLED: true
+# METRICS_ADDRESS: 0.0.0.0
+# METRICS_PORT: 9466
+# METRICS_TOKEN:
+
 # Path to prebuild WebDriverAgent.ipa
 WDA_FILE:
 # macOS: path to the simulator build of WebDriverAgent for the simulators: a .app folder or its .zip, e.g.

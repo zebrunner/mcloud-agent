@@ -91,9 +91,10 @@ if command -v ansible > /dev/null 2>&1; then
   mkdir -p "${WORK}/farm-lib"
   render_farm_env --extra-vars "common_farm_lib_dir=${WORK}/farm-lib" || exit 1
   check_contains "the scripts zebrunner-farm sources, missing in the folder of the deploy, are reported" \
-    "the scripts zebrunner-farm sources (${WORK}/farm-lib) are missing or not the ones of this folder: utility.sh ui.sh usb_stats.py usb_map.py" \
+    "the scripts zebrunner-farm sources (${WORK}/farm-lib) are missing or not the ones of this folder: utility.sh ui.sh usb_stats.py usb_map.py metrics.py" \
     "$(doctor_run)"
-  cp "${AGENT}/patch/utility.sh" "${AGENT}/patch/ui.sh" "${AGENT}/patch/usb_stats.py" "${AGENT}/patch/usb_map.py" "${WORK}/farm-lib/"
+  cp "${AGENT}/patch/utility.sh" "${AGENT}/patch/ui.sh" "${AGENT}/patch/usb_stats.py" "${AGENT}/patch/usb_map.py" \
+    "${AGENT}/patch/metrics.py" "${WORK}/farm-lib/"
   check_not_contains "the scripts zebrunner-farm sources are the ones of this folder" "are missing or not the ones" "$(doctor_run)"
   echo "# changed" >> "${WORK}/farm-lib/ui.sh"
   check_contains "another script zebrunner-farm sources is reported" "are missing or not the ones of this folder: ui.sh" "$(doctor_run)"
