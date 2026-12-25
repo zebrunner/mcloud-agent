@@ -158,6 +158,37 @@ output="$(playbook "$OS_ROLE" --check --tags files --extra-vars "$wireless_devic
 check_contains "WIRELESS_WATCHDOG_INTERVAL 0: the wireless watchdog is not deployed" "skipping: [localhost]" \
   "$(task_result "$watchdog_task" "$output")"
 
+section "metrics of ${OS_ROLE} (check mode)"
+tasks="$(playbook "$OS_ROLE" --list-tasks --tags metrics)"
+if [[ "$OS_ROLE" == "devices" ]]; then
+  check_contains "Linux: the service of the metrics is started" "Start the metrics (mcloud-metrics.service)" "$tasks"
+  check_contains "Linux: the service of the metrics is removed without the metrics" "Remove the unit and the token of the metrics" "$tasks"
+  metrics_task="Copy the unit of the metrics (mcloud-metrics.service)"
+else
+  check_contains "macOS: the launch agent of the metrics is loaded" "Load ZebrunnerMetrics agent via launchctl" "$tasks"
+  check_contains "macOS: the launch agent of the metrics is removed without the metrics" \
+    "Remove ZebrunnerMetrics.plist without the metrics" "$tasks"
+  metrics_task="Copy ZebrunnerMetrics.plist into LaunchAgents"
+fi
+mkdir -p "${WORK}/farm-env"
+metrics_on='{"METRICS_ENABLED": true, "METRICS_TOKEN": "0123456789abcdef0123456789abcdef-token"}'
+output="$(playbook "$OS_ROLE" --check --tags files --extra-vars "$metrics_on" --extra-vars "common_farm_env_dir=${WORK}/farm-env" \
+  --extra-vars "common_farm_completion_dir=${WORK}/bash_completion.d")"
+check_contains "the metrics on: the tasks pass" "failed=0" "$output"
+check_contains "the metrics on: the exporter is deployed" "changed: [localhost]" "$(task_result "$metrics_task" "$output")"
+check_not_contains "the token is not in the output of the deploy" "0123456789abcdef0123456789abcdef-token" "$output"
+output="$(playbook "$OS_ROLE" --check --tags files --extra-vars "common_farm_env_dir=${WORK}/farm-env" \
+  --extra-vars "common_farm_completion_dir=${WORK}/bash_completion.d")"
+check_contains "the metrics off by default: the exporter is not deployed" "skipping: [localhost]" "$(task_result "$metrics_task" "$output")"
+for setting in '{"METRICS_ENABLED": true}' '{"METRICS_ENABLED": true, "METRICS_TOKEN": "short"}' \
+  '{"METRICS_ENABLED": true, "METRICS_TOKEN": "0123456789abcdef0123456789abcdef \"x"}' \
+  "{\"METRICS_ENABLED\": true, \"METRICS_TOKEN\": \"0123456789abcdef0123456789abcdef-token\", \"METRICS_PORT\": 80}" \
+  "{\"METRICS_ENABLED\": true, \"METRICS_TOKEN\": \"0123456789abcdef0123456789abcdef-token\", \"METRICS_ADDRESS\": \"host-1\"}" \
+  '{"METRICS_ENABLED": "yes"}'; do
+  check_contains "the settings of the metrics are checked: ${setting}" "The metrics of config/settings.yml (README.md#metrics)" \
+    "$(playbook "$OS_ROLE" --check --tags precheck --extra-vars "$setting")"
+done
+
 section "autostart of ${OS_ROLE} (check mode)"
 # AUTOSTART of the settings (README.md#autostart): true installs the autostart, false removes it, empty keeps it
 if [[ "$OS_ROLE" == "devices" ]]; then

@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+
+    <key>EnvironmentVariables</key>
+      <dict>
+        <key>PATH</key>
+        <string>/bin:/usr/bin:/usr/local/bin:/opt/homebrew/bin:/usr/sbin:/sbin</string>
+        <key>METRICS_TOKEN</key>
+        <string>{{ METRICS_TOKEN }}</string>
+      </dict>
+
+    <key>Label</key>
+      <string>com.zebrunner.metrics</string>
+
+    <!-- The metrics of the devices of this host for Prometheus (README.md#metrics), deployed with METRICS_ENABLED: true;
+         the token is in this file, readable by the user only. -->
+    <key>ProgramArguments</key>
+      <array>
+        <string>/usr/bin/python3</string>
+        <string>{{ common_farm_lib_dir | default('/usr/local/lib/zebrunner-farm', true) }}/metrics.py</string>
+        <string>--address</string>
+        <string>{{ METRICS_ADDRESS }}</string>
+        <string>--port</string>
+        <string>{{ METRICS_PORT | int }}</string>
+        <string>--devices</string>
+        <string>{{ common_devices_file }}</string>
+      </array>
+
+    <key>RunAtLoad</key>
+      <true/>
+
+    <key>KeepAlive</key>
+      <dict>
+        <!-- started again when it failed; an invalid setting exits with 0: no restart helps -->
+        <key>SuccessfulExit</key>
+        <false/>
+      </dict>
+
+    <key>ThrottleInterval</key>
+      <integer>10</integer>
+
+    <key>ProcessType</key>
+      <string>Background</string>
+
+    <key>WorkingDirectory</key>
+      <string>{{ agent_dir }}</string>
+
+    <key>StandardErrorPath</key>
+      <string>{{ agent_dir }}/logs/metrics.log</string>
+
+    <key>StandardOutPath</key>
+      <string>{{ agent_dir }}/logs/metrics.log</string>
+
+  </dict>
+</plist>

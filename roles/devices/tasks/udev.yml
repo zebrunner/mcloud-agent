@@ -134,6 +134,14 @@
   vars:
     common_autostart_os: linux
 
+# the metrics of the devices by METRICS_ENABLED (README.md#metrics): mcloud-metrics.service
+- name: Deploy the metrics of the devices
+  ansible.builtin.import_role:
+    name: common
+    tasks_from: metrics
+  vars:
+    common_metrics_os: linux
+
 - name: Load the units of the devices
   ansible.builtin.systemd:
     daemon_reload: true

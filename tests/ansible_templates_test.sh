@@ -205,6 +205,36 @@ check "the autostart: a oneshot zebrunner-farm start after docker and the tunnel
 Type=oneshot
 ExecStart=/usr/local/bin/zebrunner-farm start --quiet
 WantedBy=multi-user.target" "$(grep -E '^(After|Type|ExecStart|WantedBy)=' "${REPO}/roles/common/files/mcloud-farm.service")"
+# the metrics of the devices (README.md#metrics): the token of a file of root, a user of its own, limits
+metrics_vars=(--extra-vars "@${REPO}/roles/common/defaults/main.yml" --extra-vars "METRICS_ADDRESS=192.0.2.21 METRICS_PORT=9466"
+  --extra-vars "METRICS_TOKEN=0123456789abcdef0123456789abcdef-token")
+render "${REPO}/roles/common/templates/mcloud-metrics.service" "${WORK}/metrics.service" "${metrics_vars[@]}" || exit 1
+check "the metrics: the exporter of the farm lib on the address and the port, the token of a file of root, a user of its own" \
+  "ExecStart=/usr/bin/python3 /usr/local/lib/zebrunner-farm/metrics.py --address 192.0.2.21 --port 9466 --devices /usr/local/bin/mcloud-devices.txt
+EnvironmentFile=/usr/local/etc/zebrunner-farm/metrics.env
+DynamicUser=yes
+SupplementaryGroups=docker systemd-journal
+Restart=on-failure
+WantedBy=multi-user.target" \
+  "$(grep -E '^(ExecStart|EnvironmentFile|DynamicUser|SupplementaryGroups|Restart|WantedBy)=' "${WORK}/metrics.service")"
+check_not_contains "the unit has no token" "0123456789abcdef0123456789abcdef-token" "$(cat "${WORK}/metrics.service")"
+check "the metrics are limited" "MemoryMax=128M CPUQuota=20%" "$(grep -E '^(MemoryMax|CPUQuota)=' "${WORK}/metrics.service" | paste -sd ' ' -)"
+if command -v systemd-analyze > /dev/null 2>&1; then
+  cp "${WORK}/metrics.service" "${WORK}/mcloud-metrics.service"
+  run_check "the unit of the metrics is valid (systemd-analyze verify)" systemd-analyze verify "${WORK}/mcloud-metrics.service"
+else
+  skip_check "the unit of the metrics is valid (systemd-analyze verify)" "no systemd-analyze"
+fi
+render "${REPO}/roles/common/templates/ZebrunnerMetrics.plist" "${WORK}/ZebrunnerMetrics.plist" "${metrics_vars[@]}" || exit 1
+check "the launch agent of the metrics: the exporter with the token, started again when it fails" \
+  "/usr/bin/python3 /usr/local/lib/zebrunner-farm/metrics.py --address 192.0.2.21 --port 9466 --devices /usr/local/bin/mcloud-devices.txt|0123456789abcdef0123456789abcdef-token|False|${REPO}/logs/metrics.log" \
+  "$(python3 -c 'import plistlib, sys
+p = plistlib.load(open(sys.argv[1], "rb"))
+print(" ".join(p["ProgramArguments"]) + "|" + p["EnvironmentVariables"]["METRICS_TOKEN"] + "|" + str(p["KeepAlive"]["SuccessfulExit"]) + "|" + p["StandardErrorPath"])' "${WORK}/ZebrunnerMetrics.plist" 2>&1)"
+if command -v plutil > /dev/null 2>&1; then
+  check "ZebrunnerMetrics: valid plist" "${WORK}/ZebrunnerMetrics.plist: OK" "$(plutil -lint "${WORK}/ZebrunnerMetrics.plist")"
+fi
+
 render "${REPO}/roles/common/templates/ZebrunnerFarmStart.plist" "${WORK}/ZebrunnerFarmStart.plist" || exit 1
 check "the launch agent of the autostart is valid XML" "ok" \
   "$(python3 -c 'import plistlib, sys; plistlib.load(open(sys.argv[1], "rb")); print("ok")' "${WORK}/ZebrunnerFarmStart.plist" 2>&1)"

@@ -344,7 +344,7 @@ doctor_deployment() {
   local stale_scripts=()
   lib="$(sed -n 's/^ZEBRUNNER_FARM_LIB=//p' <<< "$deployed")"
   lib="${lib:-/usr/local/lib/zebrunner-farm}"
-  for script in utility.sh ui.sh usb_stats.py usb_map.py; do
+  for script in utility.sh ui.sh usb_stats.py usb_map.py metrics.py; do
     cmp -s "${lib}/${script}" "patch/${script}" || stale_scripts+=("$script")
   done
   if [[ "$(count_values "${stale_scripts[@]}")" -gt 0 ]]; then

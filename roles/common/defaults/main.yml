@@ -35,6 +35,14 @@ STF_CONNECT_ALLOW: ''
 # protocol header); empty: WG_SERVER_ADDRESS with the WireGuard tunnel, none without it
 STF_CONNECT_PROXY_FROM: ''
 
+# The metrics of the devices of this host for Prometheus (README.md#metrics), off by default: true runs patch/metrics.py
+# on METRICS_ADDRESS:METRICS_PORT (0.0.0.0: every address of the host) for METRICS_TOKEN as Bearer (at least 32 letters,
+# digits and ._~+/=-, e.g. openssl rand -hex 24); false stops and removes it at the next ./zebrunner.sh ansible
+METRICS_ENABLED: false
+METRICS_ADDRESS: 0.0.0.0
+METRICS_PORT: 9466
+METRICS_TOKEN: ''
+
 # Optimized app verifications for AppCenter and AWS S3 storages
 APPIUM_APP_FETCH_RETRIES: 2
 APPIUM_MAX_LOCK_FILE_LIFETIME: 180
