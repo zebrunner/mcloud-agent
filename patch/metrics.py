@@ -7,8 +7,9 @@ METRICS_TOKEN of the environment is the token a scrape sends as Bearer (required
 of docker (the exits and the OOM kills of the containers of the devices) and, on Linux, the kernel log (the USB
 disconnections) are read: both wait on a socket or a pipe and cost nothing while nothing happens. A scrape reads the
 devices list, one list of the containers of the docker API, the cgroups of the running containers and the device nodes
-of udev (Linux) or the USB devices of ioreg (macOS). The status is 0 for an invalid configuration: systemd and launchd
-start again an exporter that failed only, and no restart fixes it.
+of udev (Linux) or the USB devices of ioreg (macOS). The counters of every device start at 0 (a series that starts
+with its first event loses it in the increase() of Prometheus). The status is 0 for an invalid configuration: systemd
+and launchd start again an exporter that failed only, and no restart fixes it.
 The standard library only, Python 3.8+.
 
 The tests give the paths with METRICS_DOCKER_SOCKET, METRICS_CGROUP_ROOT, METRICS_DEV_DIR, METRICS_SYSFS,
@@ -191,8 +192,9 @@ class Counters:
 
     def __init__(self):
         self.lock = threading.Lock()
-        # container name -> exit code -> exits
+        # container name -> exits; -> the code of its last exit
         self.exits = {}
+        self.exit_codes = {}
         # container name -> OOM kills
         self.ooms = {}
         # plain serial -> disconnections; all of the ports
@@ -237,10 +239,10 @@ def count_event(counters, event):
         if event.get("Action") == "oom":
             counters.ooms[name] = counters.ooms.get(name, 0) + 1
         elif event.get("Action") == "die":
+            counters.exits[name] = counters.exits.get(name, 0) + 1
             code = attributes.get("exitCode", "")
-            code = code if EXIT_CODE.match(code) else "other"
-            by_code = counters.exits.setdefault(name, {})
-            by_code[code] = by_code.get(code, 0) + 1
+            if EXIT_CODE.match(code):
+                counters.exit_codes[name] = int(code)
 
 
 def usb_serials():
@@ -343,7 +345,8 @@ def scrape(devices_file, counters, started):
     containers = device_containers()
     present = usb_present(devices)
     with counters.lock:
-        exits = {name: dict(codes) for name, codes in counters.exits.items()}
+        exits = dict(counters.exits)
+        exit_codes = dict(counters.exit_codes)
         ooms = dict(counters.ooms)
         disconnects = dict(counters.disconnects)
         all_disconnects = counters.all_disconnects
@@ -351,7 +354,7 @@ def scrape(devices_file, counters, started):
         kernel_up = counters.kernel_up
 
     info, usb, usb_disconnects = [], [], []
-    state, health, cpu, memory, exit_lines, oom_lines = [], [], [], [], [], []
+    state, health, cpu, memory, exit_lines, code_lines, oom_lines = [], [], [], [], [], [], []
     for device in devices:
         device_labels = labels(udid=device["udid"], device=device["device"], platform=device["platform"])
         connection = labels(connection=device["connection"])
@@ -365,10 +368,11 @@ def scrape(devices_file, counters, started):
         for role in ROLES:
             name = prefix + role
             role_labels = f"{device_labels},{labels(role=role)}"
-            for code, count in sorted(exits.get(name, {}).items()):
-                exit_lines.append(f"mcloud_device_container_exits_total{{{role_labels},{labels(code=code)}}} {count}")
-            if name in ooms:
-                oom_lines.append(f"mcloud_device_container_oom_kills_total{{{role_labels}}} {ooms[name]}")
+            # every role from 0: a series that starts with its first event loses it in the increase() of Prometheus
+            exit_lines.append(f"mcloud_device_container_exits_total{{{role_labels}}} {exits.get(name, 0)}")
+            oom_lines.append(f"mcloud_device_container_oom_kills_total{{{role_labels}}} {ooms.get(name, 0)}")
+            if name in exit_codes:
+                code_lines.append(f"mcloud_device_container_last_exit_code{{{role_labels}}} {exit_codes[name]}")
             if containers is None or name not in containers:
                 continue
             container_id, container_state, container_health = containers[name]
@@ -412,8 +416,14 @@ def scrape(devices_file, counters, started):
     family(
         "mcloud_device_container_exits_total",
         "counter",
-        "Exits of a container of a device by exit code, since the exporter started.",
+        "Exits of a container of a device (the restarts of docker, the stops), since the exporter started.",
         exit_lines,
+    )
+    family(
+        "mcloud_device_container_last_exit_code",
+        "gauge",
+        "The exit code of the last exit of a container of a device, since the exporter started.",
+        code_lines,
     )
     family(
         "mcloud_device_container_oom_kills_total",
