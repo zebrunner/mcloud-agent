@@ -216,9 +216,14 @@ mcloud_device_container_cpu_seconds_total{${G},role=\"appium\"} 2" "$out"
 check_contains "the memory of the running containers" "mcloud_device_container_memory_bytes{${G},role=\"connector\"} 104857600
 mcloud_device_container_memory_bytes{${G},role=\"appium\"} 52428800" "$out"
 check_not_contains "no CPU of a stopped container" "mcloud_device_container_cpu_seconds_total{${I}" "$out"
-check_contains "the exits of a container by code, from the events of docker" \
-  "mcloud_device_container_exits_total{${I},role=\"connector\",code=\"1\"} 2" "$out"
+check_contains "the exits of a container, from the events of docker" \
+  "mcloud_device_container_exits_total{${I},role=\"connector\"} 2" "$out"
+check_contains "the code of its last exit" "mcloud_device_container_last_exit_code{${I},role=\"connector\"} 1" "$out"
 check_contains "the OOM kills of a container" "mcloud_device_container_oom_kills_total{${G},role=\"appium\"} 1" "$out"
+check_contains "the counters of every role of a device from 0, also without a container" \
+  "mcloud_device_container_exits_total{udid=\"emulator-5554\",device=\"Emulator\",platform=\"ANDROID\",role=\"uploader\"} 0" "$out"
+check_contains "the OOM kills from 0" "mcloud_device_container_oom_kills_total{${G},role=\"connector\"} 0" "$out"
+check_not_contains "no exit code before an exit" "mcloud_device_container_last_exit_code{${G}" "$out"
 check_not_contains "no container of another tool" "grafana" "$out"
 check_contains "the USB disconnections of a device by its port and serial (sysfs, the kernel log; an iOS udid without its dash)" \
   "mcloud_device_usb_disconnects_total{${G}} 2

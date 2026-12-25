@@ -634,7 +634,7 @@ The Prometheus metrics of the devices of the host are an option, off by default:
 - Linux: the service `mcloud-metrics.service` (`/etc/systemd/system`, enabled), a user of its own with the groups `docker` and `systemd-journal` only, a read-only system, at most 128 MB and 20 % of a core; the token in `/usr/local/etc/zebrunner-farm/metrics.env` (root, `600`). Its log: `journalctl -u mcloud-metrics`.
 - macOS: the launch agent `~/Library/LaunchAgents/ZebrunnerMetrics.plist` of the user (`600`: the token is in it), started again when it fails. Its log: `logs/metrics.log` of the agent folder. No cgroups and no kernel log: the metrics of the CPU, the memory and the USB disconnections are of Linux only.
 - Between the scrapes it only waits for the events of docker (the exits and the OOM kills of the containers of the devices) and, on Linux, for the lines of the kernel log (the USB disconnections). A scrape reads `mcloud-devices.txt`, one list of the containers of the devices from docker, the cgroups of the running ones and the device nodes of udev (Linux) or `ioreg` (macOS): some milliseconds, a few MB of memory.
-- The counters of the events start at `0` with the exporter (`mcloud_node_exporter_start_time_seconds`): Prometheus takes their increase.
+- The counters of the events start at `0` with the exporter (`mcloud_node_exporter_start_time_seconds`), every one of every device from its first scrape on: the `increase()` of Prometheus counts the first event too.
 
 | Metric | Labels | What |
 | --- | --- | --- |
@@ -644,8 +644,8 @@ The Prometheus metrics of the devices of the host are an option, off by default:
 | `mcloud_device_container_state` | `udid`, `device`, `platform`, `role`, `state` | `1` for every container of a device (`role`: `connector`, `stf`, `appium`, `uploader`) with its state of docker: `running`, `restarting`, `exited`, `created`, ... |
 | `mcloud_device_container_health` | the same and `health` | `1` with the health of a container with a healthcheck: `healthy`, `unhealthy`, `starting` |
 | `mcloud_device_container_cpu_seconds_total`, `mcloud_device_container_memory_bytes` | `udid`, `device`, `platform`, `role` | Linux: the CPU time and the memory of a running container (its cgroup, see [Memory limits](#memory-limits)) |
-| `mcloud_device_container_exits_total` | the same and `code` | The exits of a container by its exit code (the restarts of docker, the stops of `zebrunner-farm`) |
-| `mcloud_device_container_oom_kills_total` | `udid`, `device`, `platform`, `role` | The OOM kills of a container by its memory limit |
+| `mcloud_device_container_exits_total`, `mcloud_device_container_oom_kills_total` | `udid`, `device`, `platform`, `role` | The exits of a container (the restarts of docker, the stops of `zebrunner-farm`) and its OOM kills by its memory limit; every role of every device from `0` |
+| `mcloud_device_container_last_exit_code` | `udid`, `device`, `platform`, `role` | The exit code of the last exit of a container |
 | `mcloud_node_usb_disconnects_total`, `mcloud_node_kernel_log_up` | | Linux: the disconnections of every USB port; `1` while the kernel log is read |
 | `mcloud_node_docker_up`, `mcloud_node_docker_events_up` | | `1` when docker listed the containers; `1` while its events are read |
 | `process_cpu_seconds_total`, `process_resident_memory_bytes`, `mcloud_node_scrape_duration_seconds`, `mcloud_node_exporter_start_time_seconds` | | The exporter itself |
