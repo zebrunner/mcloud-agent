@@ -158,6 +158,26 @@ output="$(playbook "$OS_ROLE" --check --tags files --extra-vars "$wireless_devic
 check_contains "WIRELESS_WATCHDOG_INTERVAL 0: the wireless watchdog is not deployed" "skipping: [localhost]" \
   "$(task_result "$watchdog_task" "$output")"
 
+section "pair watchdog of ${OS_ROLE} (check mode)"
+tasks="$(playbook "$OS_ROLE" --list-tasks --tags watchdog)"
+if [[ "$OS_ROLE" == "devices" ]]; then
+  check_contains "Linux: the timer of the pair watchdog is deployed" "Start the timer of the pair watchdog (mcloud-pair-watchdog.timer)" "$tasks"
+  check_contains "Linux: the timer of the pair watchdog is removed without iOS devices" "Remove the units of the pair watchdog" "$tasks"
+  pair_task="Copy the units of the pair watchdog"
+else
+  check_contains "macOS: the launch agent of the pair watchdog is loaded" "Load ZebrunnerPairWatchdog agent via launchctl" "$tasks"
+  check_contains "macOS: the launch agent of the pair watchdog is removed without iOS devices" \
+    "Remove ZebrunnerPairWatchdog.plist without iOS devices" "$tasks"
+  pair_task="Copy ZebrunnerPairWatchdog.plist into LaunchAgents"
+fi
+output="$(playbook "$OS_ROLE" --check --tags files --extra-vars "$usb_device" --extra-vars "common_farm_completion_dir=${WORK}/bash_completion.d")"
+check_contains "an iOS device: the pair watchdog is deployed" "changed: [localhost]" "$(task_result "$pair_task" "$output")"
+output="$(playbook "$OS_ROLE" --check --tags files --extra-vars "$wireless_device" --extra-vars "common_farm_completion_dir=${WORK}/bash_completion.d")"
+check_contains "no iOS device: the pair watchdog is not deployed" "skipping: [localhost]" "$(task_result "$pair_task" "$output")"
+output="$(playbook "$OS_ROLE" --check --tags files --extra-vars "$usb_device" --extra-vars '{"PAIR_WATCHDOG_INTERVAL": 0}' \
+  --extra-vars "common_farm_completion_dir=${WORK}/bash_completion.d")"
+check_contains "PAIR_WATCHDOG_INTERVAL 0: the pair watchdog is not deployed" "skipping: [localhost]" "$(task_result "$pair_task" "$output")"
+
 section "metrics of ${OS_ROLE} (check mode)"
 tasks="$(playbook "$OS_ROLE" --list-tasks --tags metrics)"
 if [[ "$OS_ROLE" == "devices" ]]; then

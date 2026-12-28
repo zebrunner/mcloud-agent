@@ -59,7 +59,8 @@ REMOTE_CONNECT_HOST:
 # [OPTIONAL] The MDM of the devices (./zebrunner.sh mdm, README.md#mdm): the supervision identity of the farm, the
 # PKCS#12 file the iOS devices are supervised with and its password; the Wi-Fi network an erased iOS device joins
 # (./zebrunner.sh mdm supervise: the MDM reaches it over it); the organization the supervised devices show. The
-# Android devices need nothing
+# Android devices need nothing. The pair watchdog pairs a USB iOS device of a Linux host that forgot the host again with
+# the identity (README.md#pair-watchdog)
 # MDM_SUPERVISION_P12: /opt/zebrunner/supervision.p12
 # MDM_SUPERVISION_P12_PASSWORD:
 # MDM_SUPERVISION_ORG: Zebrunner MCloud
@@ -148,6 +149,13 @@ S3_REGION:
 # [OPTIONAL] the wireless watchdog (README.md#wireless-watchdog): the containers of the wireless devices that stopped by
 # themselves are started every this many seconds (300 by default), 0: off
 # WIRELESS_WATCHDOG_INTERVAL: 300
+
+# [OPTIONAL] the pair watchdog (README.md#pair-watchdog): the connectors of the iOS devices that refuse the pair record of
+# this host (InvalidHostID) are checked every PAIR_WATCHDOG_INTERVAL seconds (300 by default), 0: off; with the
+# supervision identity (MDM_SUPERVISION_P12) a USB device of a Linux host is paired again, once per PAIR_REPAIR_INTERVAL
+# seconds at most (3600 by default)
+# PAIR_WATCHDOG_INTERVAL: 300
+# PAIR_REPAIR_INTERVAL: 3600
 
 # The containers of all the devices after a boot (README.md#autostart): ./zebrunner.sh setup asks (yes by default). true:
 # the deploy installs the autostart (Linux: the systemd unit mcloud-farm.service, macOS: the launch agent

@@ -1,0 +1,11 @@
+# The pair watchdog (README.md#pair-watchdog): mcloud-pair-watchdog.service every PAIR_WATCHDOG_INTERVAL seconds after
+# its last run, deployed by ./zebrunner.sh ansible on a host with iOS devices
+[Unit]
+Description=MCloud: the pair watchdog every {{ PAIR_WATCHDOG_INTERVAL | int }} seconds
+
+[Timer]
+OnBootSec={{ PAIR_WATCHDOG_INTERVAL | int }}s
+OnUnitInactiveSec={{ PAIR_WATCHDOG_INTERVAL | int }}s
+
+[Install]
+WantedBy=timers.target
