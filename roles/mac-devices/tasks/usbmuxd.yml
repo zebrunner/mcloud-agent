@@ -298,6 +298,63 @@
       when: not mac_devices_watchdog | bool
       become: false
 
+# The pair watchdog (README.md#pair-watchdog): the iOS devices that refuse the pair record of this host are told every
+# PAIR_WATCHDOG_INTERVAL seconds by a launch agent (macOS does not pair them again); removed from a host without iOS
+# devices (usb, wireless) or with PAIR_WATCHDOG_INTERVAL 0
+- name: Pair watchdog
+  vars:
+    mac_devices_pair_watchdog: >-
+      {{ (PAIR_WATCHDOG_INTERVAL | int) > 0 and (devices | selectattr('os', 'defined') | selectattr('os', 'equalto', 'ios')
+         | map(attribute='connection', default='usb') | map('string') | map('lower') | select('in', ['usb', 'wireless'])
+         | list | length > 0) }}
+  tags: [devices, watchdog]
+  block:
+    - name: Check if ZebrunnerPairWatchdog agent is loaded
+      ansible.builtin.command: launchctl list com.zebrunner.pair-watchdog
+      register: mac_devices_pair_watchdog_loaded
+      failed_when: false
+      changed_when: false
+      become: false
+
+    - name: Unload ZebrunnerPairWatchdog agent if loaded
+      ansible.builtin.command:
+        argv:
+          - launchctl
+          - bootout
+          - "gui/{{ mac_devices_user_uid.stdout }}"
+          - "{{ lookup('env', 'HOME') }}/Library/LaunchAgents/ZebrunnerPairWatchdog.plist"
+      when: mac_devices_pair_watchdog_loaded.rc == 0
+      changed_when: false
+      become: false
+
+    - name: Copy ZebrunnerPairWatchdog.plist into LaunchAgents
+      ansible.builtin.template:
+        src: roles/mac-devices/templates/ZebrunnerPairWatchdog.plist
+        dest: "{{ lookup('env', 'HOME') }}/Library/LaunchAgents/ZebrunnerPairWatchdog.plist"
+        mode: "0644"
+        owner: "{{ lookup('env', 'USER') }}"
+        group: staff
+      when: mac_devices_pair_watchdog | bool
+      tags: [files]
+
+    - name: Load ZebrunnerPairWatchdog agent via launchctl
+      ansible.builtin.command:
+        argv:
+          - launchctl
+          - bootstrap
+          - "gui/{{ mac_devices_user_uid.stdout }}"
+          - "{{ lookup('env', 'HOME') }}/Library/LaunchAgents/ZebrunnerPairWatchdog.plist"
+      when: mac_devices_pair_watchdog | bool and not ansible_check_mode
+      changed_when: false
+      become: false
+
+    - name: Remove ZebrunnerPairWatchdog.plist without iOS devices
+      ansible.builtin.file:
+        path: "{{ lookup('env', 'HOME') }}/Library/LaunchAgents/ZebrunnerPairWatchdog.plist"
+        state: absent
+      when: not mac_devices_pair_watchdog | bool
+      become: false
+
 # the containers of all the devices at the login by AUTOSTART (README.md#autostart): the launch agent ZebrunnerFarmStart
 - name: Deploy the autostart of the devices
   ansible.builtin.import_role:

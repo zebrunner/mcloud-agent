@@ -1,0 +1,13 @@
+# The iOS devices that refuse the pair record of this host (README.md#pair-watchdog): a USB device is paired again with
+# the supervision identity, mcloud-pair-watchdog.timer runs it every PAIR_WATCHDOG_INTERVAL seconds. The log:
+# journalctl -u mcloud-pair-watchdog
+[Unit]
+Description=MCloud: the iOS devices that refuse the pair record of this host
+Wants=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/zebrunner-farm __pair-watchdog
+# a pairing of a device takes up to 90 seconds
+TimeoutStartSec=30min

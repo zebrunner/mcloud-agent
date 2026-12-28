@@ -86,6 +86,12 @@ DEVICE_UNAVAILABLE_TIMEOUT:
 # devices that stopped by themselves are started every this many seconds; 0: off
 WIRELESS_WATCHDOG_INTERVAL: 300
 
+# The pair watchdog (README.md#pair-watchdog): on a host with iOS devices the connectors whose device refuses the pair
+# record of the host (InvalidHostID) are checked every PAIR_WATCHDOG_INTERVAL seconds (0: off); a USB device of a Linux
+# host is paired again with the supervision identity (MDM_SUPERVISION_P12) once per PAIR_REPAIR_INTERVAL seconds at most
+PAIR_WATCHDOG_INTERVAL: 300
+PAIR_REPAIR_INTERVAL: 3600
+
 # The autostart of the containers of all the devices after a boot (README.md#autostart): true installs it, false removes
 # it; empty (a config/settings.yml of an earlier version without the line) keeps it as it is. ./zebrunner.sh setup writes
 # it (yes by default), ./zebrunner.sh autostart enable and disable too

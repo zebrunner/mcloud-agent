@@ -227,6 +227,18 @@
     success_msg: "The settings of the unavailable devices and of the wireless watchdog are valid."
   tags: [devices, precheck, validate]
 
+# the pair watchdog (README.md#pair-watchdog): the seconds
+- name: Check the settings of the pair watchdog
+  ansible.builtin.assert:
+    that:
+      - ('' if PAIR_WATCHDOG_INTERVAL is none else PAIR_WATCHDOG_INTERVAL) | string is match('^[0-9]+$')
+      - ('' if PAIR_REPAIR_INTERVAL is none else PAIR_REPAIR_INTERVAL) | string is match('^[0-9]+$')
+    fail_msg: >-
+      PAIR_WATCHDOG_INTERVAL of config/settings.yml is the seconds (0: off), not '{{ PAIR_WATCHDOG_INTERVAL }}';
+      PAIR_REPAIR_INTERVAL is the seconds (0 or more), not '{{ PAIR_REPAIR_INTERVAL }}' (README.md#pair-watchdog).
+    success_msg: "The settings of the pair watchdog are valid."
+  tags: [devices, precheck, validate]
+
 # the variables of the containers (README.md#container-variables): the names and the values of the maps of the
 # settings and of env of the devices, no variable the agent owns
 - name: Validate the variables of the containers
