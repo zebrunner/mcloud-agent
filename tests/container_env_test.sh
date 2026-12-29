@@ -127,6 +127,20 @@ check_contains "the files tell what they are" "# The variables of the connector 
 python3 "$ENV" render <<< '{"settings": {"STF_ENV": {"S3_BUCKET": "b"}}}' > /dev/null
 check "the render refuses a variable of the agent" "1" "$?"
 
+section "the files of the containers"
+# the cleanup of the deploy (roles/common/tasks/farm.yml) removes the files FILES of container_env.py names, no other
+check "the cleanup of the deploy takes the files of the containers only" "appium.env:True:True android-connector.env:True:True device-Pixel-R3CX00000AA-connector.env:True:True metrics.env:False:False notes.txt:False:False device-Pixel-R3CX00000AA-appium.env.bak:False:False" \
+  "$(python3 -c 'import importlib.util, re, sys, yaml
+spec = importlib.util.spec_from_file_location("container_env", sys.argv[1])
+env = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(env)
+task = next(t for t in yaml.safe_load(open(sys.argv[2])) if t.get("name") == "Find the variables of the containers of an earlier deploy")
+patterns = task["ansible.builtin.find"]["patterns"]
+names = ["appium.env", "android-connector.env", "device-Pixel-R3CX00000AA-connector.env", "metrics.env", "notes.txt",
+         "device-Pixel-R3CX00000AA-appium.env.bak"]
+print(" ".join(f"{n}:{bool(env.FILES.fullmatch(n))}:{any(re.match(p, n) for p in patterns)}" for n in names))' \
+    "$ENV" roles/common/tasks/farm.yml 2>&1)"
+
 section "doctor"
 if python3 -c 'import yaml' 2> /dev/null; then
   mkdir -p "${WORK}/doctor/env"
@@ -147,6 +161,13 @@ for name, text in json.load(sys.stdin).items():
     open(os.path.join(sys.argv[1], name), "w").write(text)' "${WORK}/doctor/env"
   check_contains "the deployed env files of the settings" "ok zebrunner-farm is deployed with the current variables of the containers" \
     "$(python3 "$ENV" file "${WORK}/doctor/devices.yml" "${WORK}/doctor/env" roles/common/defaults/main.yml "${WORK}/doctor/settings.yml")"
+  # the token of the metrics: a secret of root (mode 600), not a variable of the containers
+  echo "METRICS_TOKEN=x" > "${WORK}/doctor/env/metrics.env"
+  chmod 000 "${WORK}/doctor/env/metrics.env"
+  check_contains "doctor does not read the other files of the folder" \
+    "ok zebrunner-farm is deployed with the current variables of the containers" \
+    "$(python3 "$ENV" file "${WORK}/doctor/devices.yml" "${WORK}/doctor/env" roles/common/defaults/main.yml "${WORK}/doctor/settings.yml")"
+  chmod 600 "${WORK}/doctor/env/metrics.env"
   printf 'STF_ENV:\n  STF_PROVIDER_MIN_PORT: 1\n' > "${WORK}/doctor/settings.yml"
   output="$(python3 "$ENV" file "${WORK}/doctor/devices.yml" "" roles/common/defaults/main.yml "${WORK}/doctor/settings.yml")"
   check "doctor refuses a variable of the agent" "1" "$?"
@@ -176,6 +197,7 @@ if command -v ansible-playbook > /dev/null 2>&1; then
   mkdir -p "${WORK}/env"
   echo "X=1" > "${WORK}/env/device-Old-0001-appium.env"
   echo "keep" > "${WORK}/env/notes.txt"
+  echo "METRICS_TOKEN=x" > "${WORK}/env/metrics.env"
   output="$(deploy)"
   check_contains "the deploy of the env files passes" "failed=0" "$output"
   check "APPIUM_ENV of config/settings.yml is merged over the defaults of the agent" "LOG_LEVEL=debug
@@ -193,6 +215,7 @@ RECORDING_TIMESTAMP=true" "$(grep -v '^#' "$device_env" 2> /dev/null)"
   fi
   check "the env file of a device of an earlier deploy is removed" "false" "$([[ -e "${WORK}/env/device-Old-0001-appium.env" ]] && echo true || echo false)"
   check "the other files of the folder stay" "true" "$([[ -e "${WORK}/env/notes.txt" ]] && echo true || echo false)"
+  check "the token of the metrics stays" "true" "$([[ -e "${WORK}/env/metrics.env" ]] && echo true || echo false)"
   cp "${WORK}/devices.yml" "$devices_file"
   deploy > /dev/null
   check "the env file of a device without env is removed" "false" "$([[ -e "$device_env" ]] && echo true || echo false)"
