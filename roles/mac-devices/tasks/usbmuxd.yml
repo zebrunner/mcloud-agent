@@ -242,58 +242,80 @@
       changed_when: false
       become: false
 
-# The wireless watchdog (README.md#wireless-watchdog): the containers of the wireless devices that stopped by themselves
-# are started every WIRELESS_WATCHDOG_INTERVAL seconds by a launch agent; removed from a host without wireless devices
-# or with WIRELESS_WATCHDOG_INTERVAL 0
-- name: Wireless watchdog
+# The devices watchdog (README.md#devices-watchdog): the containers of the connected devices that stopped by themselves
+# or are missing are started every DEVICES_WATCHDOG_INTERVAL seconds by a launch agent; removed from a host without
+# devices or with DEVICES_WATCHDOG_INTERVAL 0, the wireless watchdog of an earlier version always
+- name: Devices watchdog
   vars:
-    mac_devices_watchdog: >-
-      {{ (WIRELESS_WATCHDOG_INTERVAL | int) > 0 and (devices | map(attribute='connection', default='usb') | map('string')
-         | map('lower') | select('equalto', 'wireless') | list | length > 0) }}
+    mac_devices_watchdog: "{{ (DEVICES_WATCHDOG_INTERVAL | int) > 0 and (devices | length > 0) }}"
   tags: [devices, watchdog]
   block:
-    - name: Check if ZebrunnerWirelessWatchdog agent is loaded
+    - name: Check if ZebrunnerWirelessWatchdog agent of an earlier version is loaded
       ansible.builtin.command: launchctl list com.zebrunner.wireless-watchdog
-      register: mac_devices_watchdog_loaded
+      register: mac_devices_wireless_watchdog_loaded
       failed_when: false
       changed_when: false
       become: false
 
-    - name: Unload ZebrunnerWirelessWatchdog agent if loaded
+    - name: Unload ZebrunnerWirelessWatchdog agent of an earlier version
       ansible.builtin.command:
         argv:
           - launchctl
           - bootout
           - "gui/{{ mac_devices_user_uid.stdout }}"
           - "{{ lookup('env', 'HOME') }}/Library/LaunchAgents/ZebrunnerWirelessWatchdog.plist"
+      when: mac_devices_wireless_watchdog_loaded.rc == 0
+      changed_when: false
+      become: false
+
+    - name: Remove ZebrunnerWirelessWatchdog.plist of an earlier version
+      ansible.builtin.file:
+        path: "{{ lookup('env', 'HOME') }}/Library/LaunchAgents/ZebrunnerWirelessWatchdog.plist"
+        state: absent
+      become: false
+
+    - name: Check if ZebrunnerDevicesWatchdog agent is loaded
+      ansible.builtin.command: launchctl list com.zebrunner.devices-watchdog
+      register: mac_devices_watchdog_loaded
+      failed_when: false
+      changed_when: false
+      become: false
+
+    - name: Unload ZebrunnerDevicesWatchdog agent if loaded
+      ansible.builtin.command:
+        argv:
+          - launchctl
+          - bootout
+          - "gui/{{ mac_devices_user_uid.stdout }}"
+          - "{{ lookup('env', 'HOME') }}/Library/LaunchAgents/ZebrunnerDevicesWatchdog.plist"
       when: mac_devices_watchdog_loaded.rc == 0
       changed_when: false
       become: false
 
-    - name: Copy ZebrunnerWirelessWatchdog.plist into LaunchAgents
+    - name: Copy ZebrunnerDevicesWatchdog.plist into LaunchAgents
       ansible.builtin.template:
-        src: roles/mac-devices/templates/ZebrunnerWirelessWatchdog.plist
-        dest: "{{ lookup('env', 'HOME') }}/Library/LaunchAgents/ZebrunnerWirelessWatchdog.plist"
+        src: roles/mac-devices/templates/ZebrunnerDevicesWatchdog.plist
+        dest: "{{ lookup('env', 'HOME') }}/Library/LaunchAgents/ZebrunnerDevicesWatchdog.plist"
         mode: "0644"
         owner: "{{ lookup('env', 'USER') }}"
         group: staff
       when: mac_devices_watchdog | bool
       tags: [files]
 
-    - name: Load ZebrunnerWirelessWatchdog agent via launchctl
+    - name: Load ZebrunnerDevicesWatchdog agent via launchctl
       ansible.builtin.command:
         argv:
           - launchctl
           - bootstrap
           - "gui/{{ mac_devices_user_uid.stdout }}"
-          - "{{ lookup('env', 'HOME') }}/Library/LaunchAgents/ZebrunnerWirelessWatchdog.plist"
+          - "{{ lookup('env', 'HOME') }}/Library/LaunchAgents/ZebrunnerDevicesWatchdog.plist"
       when: mac_devices_watchdog | bool and not ansible_check_mode
       changed_when: false
       become: false
 
-    - name: Remove ZebrunnerWirelessWatchdog.plist without wireless devices
+    - name: Remove ZebrunnerDevicesWatchdog.plist without devices
       ansible.builtin.file:
-        path: "{{ lookup('env', 'HOME') }}/Library/LaunchAgents/ZebrunnerWirelessWatchdog.plist"
+        path: "{{ lookup('env', 'HOME') }}/Library/LaunchAgents/ZebrunnerDevicesWatchdog.plist"
         state: absent
       when: not mac_devices_watchdog | bool
       become: false

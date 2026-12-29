@@ -36,6 +36,10 @@ MAPS = [
     ("ANDROID_CONNECTOR_ENV", "connector", "android-connector.env"),
 ]
 CONTAINERS = ["appium", "uploader", "stf", "connector"]
+# the names of the env files render() writes; the folder has others (metrics.env of roles/common/tasks/metrics.yml, a
+# secret of root), which doctor does not read and the deploy keeps: the patterns of the cleanup of
+# roles/common/tasks/farm.yml are these
+FILES = re.compile("|".join(re.escape(file) for _, _, file in MAPS) + rf"|device-.+-({'|'.join(CONTAINERS)})\.env")
 SETTINGS = "of config/settings.yml"
 DEVICE = "of the device in config/devices.yml"
 FARM = "zebrunner-farm: the wiring of the containers of a device"
@@ -356,7 +360,7 @@ def report(settings, devices, folder):
     deployed = {}
     try:
         for name in os.listdir(folder):
-            if name.endswith(".env"):
+            if FILES.fullmatch(name):
                 with open(os.path.join(folder, name), encoding="utf-8") as file:
                     deployed[name] = file.read()
     except OSError as err:

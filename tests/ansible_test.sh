@@ -1,6 +1,6 @@
 #!/bin/bash
 # Ansible roles: the playbook of both OS, registerDevices tag, duplicates check, prechecks and file tasks of the role of
-# the current OS (check mode): the pin of the TLS key, the wireless watchdog, the autostart and the WireGuard tunnel. The
+# the current OS (check mode): the pin of the TLS key, the devices watchdog, the autostart and the WireGuard tunnel. The
 # other tests/ansible_*_test.sh: the settings of the devices and of the node enrollment, the download and the templates.
 source "$(dirname "$0")/lib.sh"
 # shellcheck source=ansible_lib.sh
@@ -130,17 +130,21 @@ check_contains "STF_TLS_INSECURE: the containers of STF verify the pinned key on
 check_contains "STF_TLS_INSECURE: doctor and mdm use the pin" "+MCLOUD_TLS_PUBLIC=false" "$output"
 check_not_contains "STF_TLS_INSECURE: no certificate for the containers" "+MCLOUD_CA_PEM='-----BEGIN" "$output"
 
-section "wireless watchdog of ${OS_ROLE} (check mode)"
+section "devices watchdog of ${OS_ROLE} (check mode)"
 tasks="$(playbook "$OS_ROLE" --list-tasks --tags watchdog)"
 if [[ "$OS_ROLE" == "devices" ]]; then
-  check_contains "Linux: the timer of the wireless watchdog is deployed" "Start the timer of the wireless watchdog (mcloud-wireless-watchdog.timer)" "$tasks"
-  check_contains "Linux: the timer of the wireless watchdog is removed without wireless devices" "Remove the units of the wireless watchdog" "$tasks"
-  watchdog_task="Copy the units of the wireless watchdog"
+  check_contains "Linux: the timer of the devices watchdog is deployed" "Start the timer of the devices watchdog (mcloud-devices-watchdog.timer)" "$tasks"
+  check_contains "Linux: the timer of the devices watchdog is removed without devices" "Remove the units of the devices watchdog" "$tasks"
+  check_contains "Linux: the timer of the wireless watchdog of an earlier version is removed" \
+    "Remove the units of the wireless watchdog of an earlier version" "$tasks"
+  watchdog_task="Copy the units of the devices watchdog"
 else
-  check_contains "macOS: the launch agent of the wireless watchdog is loaded" "Load ZebrunnerWirelessWatchdog agent via launchctl" "$tasks"
-  check_contains "macOS: the launch agent of the wireless watchdog is removed without wireless devices" \
-    "Remove ZebrunnerWirelessWatchdog.plist without wireless devices" "$tasks"
-  watchdog_task="Copy ZebrunnerWirelessWatchdog.plist into LaunchAgents"
+  check_contains "macOS: the launch agent of the devices watchdog is loaded" "Load ZebrunnerDevicesWatchdog agent via launchctl" "$tasks"
+  check_contains "macOS: the launch agent of the devices watchdog is removed without devices" \
+    "Remove ZebrunnerDevicesWatchdog.plist without devices" "$tasks"
+  check_contains "macOS: the launch agent of the wireless watchdog of an earlier version is removed" \
+    "Remove ZebrunnerWirelessWatchdog.plist of an earlier version" "$tasks"
+  watchdog_task="Copy ZebrunnerDevicesWatchdog.plist into LaunchAgents"
 fi
 wireless_device='{"devices": [{"id": "a", "name": "WiFi", "os": "android", "appium_port": 1, "adb_port": 2, "min_port": 3, "max_port": 6, "connection": "wireless"}]}'
 usb_device='{"devices": [{"id": "a", "name": "A", "os": "ios", "appium_port": 1, "adb_port": 2, "min_port": 3, "max_port": 6}]}'
@@ -150,13 +154,17 @@ task_result() {
 }
 output="$(playbook "$OS_ROLE" --check --tags files --extra-vars "$wireless_device" --extra-vars "common_farm_completion_dir=${WORK}/bash_completion.d")"
 check_contains "a wireless device: the tasks pass" "failed=0" "$output"
-check_contains "a wireless device: the wireless watchdog is deployed" "changed: [localhost]" "$(task_result "$watchdog_task" "$output")"
+check_contains "a wireless device: the devices watchdog is deployed" "changed: [localhost]" "$(task_result "$watchdog_task" "$output")"
 output="$(playbook "$OS_ROLE" --check --tags files --extra-vars "$usb_device" --extra-vars "common_farm_completion_dir=${WORK}/bash_completion.d")"
-check_contains "no wireless device: the wireless watchdog is not deployed" "skipping: [localhost]" "$(task_result "$watchdog_task" "$output")"
-output="$(playbook "$OS_ROLE" --check --tags files --extra-vars "$wireless_device" --extra-vars '{"WIRELESS_WATCHDOG_INTERVAL": 0}' \
-  --extra-vars "common_farm_completion_dir=${WORK}/bash_completion.d")"
-check_contains "WIRELESS_WATCHDOG_INTERVAL 0: the wireless watchdog is not deployed" "skipping: [localhost]" \
-  "$(task_result "$watchdog_task" "$output")"
+check_contains "a USB device: the devices watchdog is deployed" "changed: [localhost]" "$(task_result "$watchdog_task" "$output")"
+output="$(playbook "$OS_ROLE" --check --tags files --extra-vars '{"devices": []}' --extra-vars "common_farm_completion_dir=${WORK}/bash_completion.d")"
+check_contains "no device: the devices watchdog is not deployed" "skipping: [localhost]" "$(task_result "$watchdog_task" "$output")"
+for interval in DEVICES_WATCHDOG_INTERVAL WIRELESS_WATCHDOG_INTERVAL; do
+  output="$(playbook "$OS_ROLE" --check --tags files --extra-vars "$usb_device" --extra-vars "{\"${interval}\": 0}" \
+    --extra-vars "common_farm_completion_dir=${WORK}/bash_completion.d")"
+  check_contains "${interval} 0: the devices watchdog is not deployed" "skipping: [localhost]" \
+    "$(task_result "$watchdog_task" "$output")"
+done
 
 section "pair watchdog of ${OS_ROLE} (check mode)"
 tasks="$(playbook "$OS_ROLE" --list-tasks --tags watchdog)"

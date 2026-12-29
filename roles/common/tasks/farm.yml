@@ -172,10 +172,14 @@
     label: "{{ item.key }}"
   tags: [devices, files, container_env]
 
+# only the files of the containers (FILES of container_env.py): the folder has metrics.env of metrics.yml too
 - name: Find the variables of the containers of an earlier deploy
   ansible.builtin.find:
     paths: "{{ common_farm_env_dir | default('/usr/local/etc/zebrunner-farm', true) }}"
-    patterns: "*.env"
+    patterns:
+      - '^(appium|uploader|stf|ios-connector|android-connector)\.env$'
+      - '^device-.+-(appium|uploader|stf|connector)\.env$'
+    use_regex: true
   register: common_farm_container_env_files
   tags: [devices, files, container_env]
 

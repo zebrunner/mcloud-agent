@@ -657,7 +657,8 @@ shutdown() {
     fi
 
     local plist
-    for plist in ZebrunnerDevicesListener ZebrunnerUsbmuxd ZebrunnerWirelessWatchdog ZebrunnerPairWatchdog ZebrunnerMetrics; do
+    for plist in ZebrunnerDevicesListener ZebrunnerUsbmuxd ZebrunnerDevicesWatchdog ZebrunnerWirelessWatchdog ZebrunnerPairWatchdog \
+      ZebrunnerMetrics; do
       if [[ -f "${HOME}/Library/LaunchAgents/${plist}.plist" ]]; then
         if launchctl bootout gui/"$(id -u)" "${HOME}/Library/LaunchAgents/${plist}.plist" 2> /dev/null; then
           ui_ok "${plist}.plist unloaded successfully"
@@ -736,7 +737,7 @@ shutdown() {
     sudo rm -vf /usr/local/bin/zebrunner-device-listener
     sudo rm -vf /usr/local/bin/usbmuxd_watch
     sudo rm -vf /etc/newsyslog.d/zebrunner-mcloud.conf
-    # the state of the pair watchdog
+    # the state of the watchdogs and the devices stopped on purpose
     rm -rf "${HOME}/Library/Application Support/zebrunner-farm"
     # the completion of zebrunner-farm in Homebrew, a folder of the user
     if command -v brew > /dev/null 2>&1; then
@@ -744,19 +745,22 @@ shutdown() {
     fi
   else
     sudo rm -vf /etc/udev/rules.d/90_mcloud.rules
-    # the wireless watchdog, deployed for the wireless devices only
-    if [[ -f /etc/systemd/system/mcloud-wireless-watchdog.timer ]]; then
-      sudo systemctl disable --now mcloud-wireless-watchdog.timer > /dev/null 2>&1 ||
-        ui_warn "Failed to stop mcloud-wireless-watchdog.timer, it might be not running"
-    fi
-    sudo rm -vf /etc/systemd/system/mcloud-wireless-watchdog.timer /etc/systemd/system/mcloud-wireless-watchdog.service
+    # the devices watchdog, and the wireless watchdog of an earlier version
+    local watchdog
+    for watchdog in mcloud-devices-watchdog mcloud-wireless-watchdog; do
+      if [[ -f "/etc/systemd/system/${watchdog}.timer" ]]; then
+        sudo systemctl disable --now "${watchdog}.timer" > /dev/null 2>&1 ||
+          ui_warn "Failed to stop ${watchdog}.timer, it might be not running"
+      fi
+      sudo rm -vf "/etc/systemd/system/${watchdog}.timer" "/etc/systemd/system/${watchdog}.service"
+    done
     # the pair watchdog, deployed for the iOS devices only
     if [[ -f /etc/systemd/system/mcloud-pair-watchdog.timer ]]; then
       sudo systemctl disable --now mcloud-pair-watchdog.timer > /dev/null 2>&1 ||
         ui_warn "Failed to stop mcloud-pair-watchdog.timer, it might be not running"
     fi
     sudo rm -vf /etc/systemd/system/mcloud-pair-watchdog.timer /etc/systemd/system/mcloud-pair-watchdog.service
-    # the state of the pair watchdog: the last pairing of every device
+    # the state of the watchdogs: the last pairing of every device, the last run of the devices watchdog
     sudo rm -rf /var/lib/zebrunner-farm
     # the metrics of the devices, deployed with METRICS_ENABLED only
     if [[ -f /etc/systemd/system/mcloud-metrics.service ]]; then
