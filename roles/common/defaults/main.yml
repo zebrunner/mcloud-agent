@@ -82,9 +82,10 @@ ANDROID_CONNECTOR_ENV: {}
 # connector, unavailable_timeout of a device overrides it. A wireless device is awaited that long (README.md#wireless-devices)
 DEVICE_UNAVAILABLE_TIMEOUT:
 
-# The wireless watchdog (README.md#wireless-watchdog): on a host with wireless devices the containers of the wireless
-# devices that stopped by themselves are started every this many seconds; 0: off
-WIRELESS_WATCHDOG_INTERVAL: 300
+# The devices watchdog (README.md#devices-watchdog): on a host with devices the containers of the connected devices that
+# stopped by themselves or are missing are started every this many seconds; 0: off. WIRELESS_WATCHDOG_INTERVAL of the
+# settings of an earlier version (the wireless watchdog) is taken without it
+DEVICES_WATCHDOG_INTERVAL: "{{ WIRELESS_WATCHDOG_INTERVAL | default(300) }}"
 
 # The pair watchdog (README.md#pair-watchdog): on a host with iOS devices the connectors whose device refuses the pair
 # record of the host (InvalidHostID) are checked every PAIR_WATCHDOG_INTERVAL seconds (0: off); a USB device of a Linux

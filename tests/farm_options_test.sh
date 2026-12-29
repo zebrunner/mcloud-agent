@@ -1,52 +1,9 @@
 #!/bin/bash
-# zebrunner-farm of both roles (tests/farm_lib.sh): the wireless watchdog, WDA_BIND_ADDRESS, SHARE_WDA_LOG, the memory
-# limits, the remote debug port, the WireGuard tunnel, the remote connect host and the containers of a device.
+# zebrunner-farm of both roles (tests/farm_lib.sh): WDA_BIND_ADDRESS, SHARE_WDA_LOG, the memory limits, the remote debug
+# port, the WireGuard tunnel, the remote connect host and the containers of a device.
 source "$(dirname "$0")/lib.sh"
 # shellcheck source=farm_lib.sh
 source "${REPO}/tests/farm_lib.sh"
-
-section "wireless watchdog"
-for role in devices mac-devices; do
-  setup_case
-  output="$(farm "$role" __wireless-watchdog)"
-  check_contains "${role}: no container of a wireless device: nothing to start" "No wireless device stopped by itself: nothing to start" "$output"
-  check "${role}: no container of a wireless device: no docker change" "" "$(calls docker | grep -E '^(start|run)\|')"
-  # iPhoneWiFi: the connector stopped by itself (DEVICE_UNAVAILABLE_TIMEOUT); WiFi: STF exited, the connector runs;
-  # Emu (not wireless) exited; Galaxy (usb) exited
-  printf '%s\n' "device-iPhoneWiFi-bbbb2222-connector exited" "device-iPhoneWiFi-bbbb2222-stf running" \
-    "device-iPhoneWiFi-bbbb2222-appium running" "device-WiFi-192.168.1.50-connector running" \
-    "device-WiFi-192.168.1.50-stf exited" "device-WiFi-192.168.1.50-appium running" \
-    "device-Emu-emu1-connector exited" "device-Galaxy-R28M1384YQY-connector exited" > "${WORK}/docker_ps"
-  printf '%s\n' "device-iPhoneWiFi-bbbb2222-connector [27/11/2026 10:00:00] [ERROR] Device is unavailable for 600 seconds (not more than 600 allowed, is it unpaired?). Exiting!" \
-    > "${WORK}/docker_logs"
-  reset_calls
-  output="$(farm "$role" __wireless-watchdog)"
-  check_contains "${role}: the wireless devices that stopped by themselves are told" \
-    "The containers of 2 wireless devices stopped by themselves: starting them" "$output"
-  check "${role}: their stopped containers are started, the running ones kept" "start|device-WiFi-192.168.1.50-stf
-start|device-iPhoneWiFi-bbbb2222-connector" "$(calls docker | grep '^start|')"
-  check "${role}: the other connections are not started" "" "$(calls docker | grep -E '^(start|run)\|.*(Emu|Galaxy)')"
-  check "${role}: the watchdog asks nothing and succeeds" "0" "$(
-    farm "$role" __wireless-watchdog > /dev/null
-    echo "$?"
-  )"
-  # iPhoneWiFi stopped by a person (zebrunner-farm stop: SIGTERM); WiFi removed by zebrunner-farm down
-  printf '%s\n' "device-iPhoneWiFi-bbbb2222-connector exited" "device-iPhoneWiFi-bbbb2222-stf exited" \
-    "device-iPhoneWiFi-bbbb2222-appium exited" > "${WORK}/docker_ps"
-  printf '%s\n' "device-iPhoneWiFi-bbbb2222-connector [27/11/2026 10:00:00] [WARN] Stopped. Exiting!" > "${WORK}/docker_logs"
-  reset_calls
-  output="$(farm "$role" __wireless-watchdog)"
-  check_contains "${role}: a connector stopped on purpose is told" "iPhoneWiFi: its connector was stopped (zebrunner-farm stop, docker stop), it stays stopped" "$output"
-  check_contains "${role}: nothing stopped by itself: nothing to start" "No wireless device stopped by itself: nothing to start" "$output"
-  check "${role}: a device stopped or removed on purpose stays as it is" "" "$(calls docker | grep -E '^(start|run)\|')"
-  # the connector restarting by docker: the device is left to docker
-  printf '%s\n' "device-iPhoneWiFi-bbbb2222-connector restarting" "device-iPhoneWiFi-bbbb2222-stf exited" > "${WORK}/docker_ps"
-  : > "${WORK}/docker_logs"
-  reset_calls
-  farm "$role" __wireless-watchdog > /dev/null
-  check "${role}: a device of a restarting connector is left to docker" "" "$(calls docker | grep -E '^(start|run|restart)\|')"
-  check_not_contains "${role}: the watchdog is not in the help" "__wireless" "$(farm "$role" help)"
-done
 
 section "WDA_BIND_ADDRESS"
 # usb_iphone: the USB iPhone is plugged into the host

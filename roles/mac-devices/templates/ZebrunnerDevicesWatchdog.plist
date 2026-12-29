@@ -11,18 +11,18 @@
       </dict>
 
     <key>Label</key>
-      <string>com.zebrunner.wireless-watchdog</string>
+      <string>com.zebrunner.devices-watchdog</string>
 
-    <!-- The wireless watchdog (README.md#wireless-watchdog): the containers of the wireless devices that stopped by
-         themselves are started every WIRELESS_WATCHDOG_INTERVAL seconds; deployed on a host with wireless devices. -->
+    <!-- The devices watchdog (README.md#devices-watchdog): the containers of the connected devices that stopped by
+         themselves or are missing are started every DEVICES_WATCHDOG_INTERVAL seconds; deployed on a host with devices. -->
     <key>ProgramArguments</key>
       <array>
         <string>/usr/local/bin/zebrunner-farm</string>
-        <string>__wireless-watchdog</string>
+        <string>__devices-watchdog</string>
       </array>
 
     <key>StartInterval</key>
-      <integer>{{ WIRELESS_WATCHDOG_INTERVAL | int }}</integer>
+      <integer>{{ DEVICES_WATCHDOG_INTERVAL | int }}</integer>
 
     <key>WorkingDirectory</key>
       <string>{{ agent_dir }}</string>
@@ -31,10 +31,10 @@
       <string>{{ lookup('env', 'USER') }}</string>
 
     <key>StandardErrorPath</key>
-      <string>{{ agent_dir }}/logs/wireless-watchdog.log</string>
+      <string>{{ agent_dir }}/logs/devices-watchdog.log</string>
 
     <key>StandardOutPath</key>
-      <string>{{ agent_dir }}/logs/wireless-watchdog.log</string>
+      <string>{{ agent_dir }}/logs/devices-watchdog.log</string>
 
   </dict>
 </plist>

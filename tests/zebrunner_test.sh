@@ -934,6 +934,8 @@ reset_calls
 mkdir -p "${WORK}/home/.ssh" "${AGENT}/ssh"
 printf 'ssh-ed25519 AAAA other@host\nrestrict ssh-ed25519 BBBB zebrunner-mcloud-simulators\n' > "${WORK}/home/.ssh/authorized_keys"
 touch "${AGENT}/ssh/id_ed25519" "${AGENT}/ssh/id_ed25519.pub"
+touch "${WORK}/home/Library/LaunchAgents/ZebrunnerDevicesWatchdog.plist"
+# the wireless watchdog of an earlier version
 touch "${WORK}/home/Library/LaunchAgents/ZebrunnerWirelessWatchdog.plist"
 touch "${WORK}/home/Library/LaunchAgents/ZebrunnerPairWatchdog.plist"
 mkdir -p "${WORK}/home/Library/Application Support/zebrunner-farm/pair-watchdog"
@@ -942,7 +944,7 @@ OS=Darwin zbr "y\n" shutdown > /dev/null
 check "macOS: the ssh key of the simulators is unauthorized, the other keys are kept" "ssh-ed25519 AAAA other@host" \
   "$(cat "${WORK}/home/.ssh/authorized_keys")"
 check "macOS: the ssh key of the simulators is removed" "no" "$([[ -e "${AGENT}/ssh" ]] && echo yes || echo no)"
-check "macOS: launch agents are unloaded: the listener, usbmuxd, the watchdogs, the metrics and the autostart" "6" \
+check "macOS: launch agents are unloaded: the listener, usbmuxd, the watchdogs, the metrics and the autostart" "7" \
   "$(calls launchctl | grep -c '^bootout|')"
 check "macOS: launch agents are removed" "0" "$(find "${WORK}/home/Library/LaunchAgents" -name '*.plist' | wc -l | tr -d ' ')"
 check "macOS: the state of the pair watchdog is removed" "no" \
@@ -983,6 +985,7 @@ check "Linux: no firewall of the simulators" "" "$(calls sudo | grep 'sim-firewa
 check "Linux: the pair records of the iOS devices are removed" "volume|rm|device-iPhone-0001-lockdown" \
   "$(calls docker | grep '^volume|rm|device-iPhone')"
 check "Linux: udev rules and deployed files are removed" "rm|-vf|/etc/udev/rules.d/90_mcloud.rules
+rm|-vf|/etc/systemd/system/mcloud-devices-watchdog.timer|/etc/systemd/system/mcloud-devices-watchdog.service
 rm|-vf|/etc/systemd/system/mcloud-wireless-watchdog.timer|/etc/systemd/system/mcloud-wireless-watchdog.service
 rm|-vf|/etc/systemd/system/mcloud-pair-watchdog.timer|/etc/systemd/system/mcloud-pair-watchdog.service
 rm|-rf|/var/lib/zebrunner-farm

@@ -146,9 +146,10 @@ S3_REGION:
 # of a device overrides it
 # DEVICE_UNAVAILABLE_TIMEOUT: 1800
 
-# [OPTIONAL] the wireless watchdog (README.md#wireless-watchdog): the containers of the wireless devices that stopped by
-# themselves are started every this many seconds (300 by default), 0: off
-# WIRELESS_WATCHDOG_INTERVAL: 300
+# [OPTIONAL] the devices watchdog (README.md#devices-watchdog): the containers of the connected devices that stopped by
+# themselves or are missing are started every this many seconds (300 by default), 0: off; WIRELESS_WATCHDOG_INTERVAL of
+# an earlier version is taken without it
+# DEVICES_WATCHDOG_INTERVAL: 300
 
 # [OPTIONAL] the pair watchdog (README.md#pair-watchdog): the connectors of the iOS devices that refuse the pair record of
 # this host (InvalidHostID) are checked every PAIR_WATCHDOG_INTERVAL seconds (300 by default), 0: off; with the
