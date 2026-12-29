@@ -168,18 +168,22 @@ check_not_contains "the down unit is not one of a connection" "MCLOUD_DEVICE_EVE
 check "the macOS listener waits for an action as long as the restart unit of Linux" \
   "$(($(sed -n 's/^TimeoutStartSec=\([0-9]*\)min$/\1/p' "${WORK}/restart.service") * 60))" \
   "$(sed -n 's/^ACTION_TIMEOUT_SECONDS=//p' "${REPO}/roles/mac-devices/templates/zebrunner-device-listener")"
-render "${REPO}/roles/devices/templates/mcloud-wireless-watchdog.service" "${WORK}/watchdog.service" || exit 1
-check "the wireless watchdog: a oneshot zebrunner-farm after docker" "After=docker.service
+render "${REPO}/roles/devices/templates/mcloud-devices-watchdog.service" "${WORK}/watchdog.service" || exit 1
+check "the devices watchdog: a oneshot zebrunner-farm after docker" "After=docker.service
 Type=oneshot
-ExecStart=/usr/local/bin/zebrunner-farm __wireless-watchdog" "$(grep -E '^(After|Type|ExecStart)=' "${WORK}/watchdog.service")"
-render "${REPO}/roles/devices/templates/mcloud-wireless-watchdog.service" "${WORK}/watchdog.service" --extra-vars "$wireguard" || exit 1
-check "the tunnel on: the wireless watchdog after the tunnel" "After=docker.service wg-quick@mcloud-node.service" \
+ExecStart=/usr/local/bin/zebrunner-farm __devices-watchdog" "$(grep -E '^(After|Type|ExecStart)=' "${WORK}/watchdog.service")"
+render "${REPO}/roles/devices/templates/mcloud-devices-watchdog.service" "${WORK}/watchdog.service" --extra-vars "$wireguard" || exit 1
+check "the tunnel on: the devices watchdog after the tunnel" "After=docker.service wg-quick@mcloud-node.service" \
   "$(grep '^After=' "${WORK}/watchdog.service")"
-render "${REPO}/roles/devices/templates/mcloud-wireless-watchdog.timer" "${WORK}/watchdog.timer" \
+render "${REPO}/roles/devices/templates/mcloud-devices-watchdog.timer" "${WORK}/watchdog.timer" \
   --extra-vars "@${REPO}/roles/common/defaults/main.yml" || exit 1
-check "the timer of the wireless watchdog: every WIRELESS_WATCHDOG_INTERVAL after its last run, enabled for the boot" "OnBootSec=300s
+check "the timer of the devices watchdog: every DEVICES_WATCHDOG_INTERVAL after its last run, enabled for the boot" "OnBootSec=300s
 OnUnitInactiveSec=300s
 WantedBy=timers.target" "$(grep -E '^(OnBootSec|OnUnitInactiveSec|WantedBy)=' "${WORK}/watchdog.timer")"
+render "${REPO}/roles/devices/templates/mcloud-devices-watchdog.timer" "${WORK}/watchdog-earlier.timer" \
+  --extra-vars "@${REPO}/roles/common/defaults/main.yml" --extra-vars "WIRELESS_WATCHDOG_INTERVAL=600" || exit 1
+check "the timer of the devices watchdog: WIRELESS_WATCHDOG_INTERVAL of an earlier version without DEVICES_WATCHDOG_INTERVAL" \
+  "OnBootSec=600s" "$(grep -E '^OnBootSec=' "${WORK}/watchdog-earlier.timer")"
 render "${REPO}/roles/devices/templates/mcloud-pair-watchdog.service" "${WORK}/pair-watchdog.service" || exit 1
 check "the pair watchdog: a oneshot zebrunner-farm after docker" "After=docker.service
 Type=oneshot
@@ -199,16 +203,16 @@ if command -v systemd-analyze > /dev/null 2>&1; then
   sed "s|/usr/local/bin/zebrunner-farm|${WORK}/bin/zebrunner-farm|" "${WORK}/wireguard-up.service" \
     > "${WORK}/mcloud-wireguard-up.service"
   sed "s|/usr/local/bin/zebrunner-farm|${WORK}/bin/zebrunner-farm|" "${WORK}/watchdog.service" \
-    > "${WORK}/mcloud-wireless-watchdog.service"
-  cp "${WORK}/watchdog.timer" "${WORK}/mcloud-wireless-watchdog.timer"
+    > "${WORK}/mcloud-devices-watchdog.service"
+  cp "${WORK}/watchdog.timer" "${WORK}/mcloud-devices-watchdog.timer"
   sed "s|/usr/local/bin/zebrunner-farm|${WORK}/bin/zebrunner-farm|" "${WORK}/pair-watchdog.service" \
     > "${WORK}/mcloud-pair-watchdog.service"
   cp "${WORK}/pair-watchdog.timer" "${WORK}/mcloud-pair-watchdog.timer"
   sed "s|/usr/local/bin/zebrunner-farm|${WORK}/bin/zebrunner-farm|" "${REPO}/roles/common/files/mcloud-farm.service" \
     > "${WORK}/mcloud-farm.service"
   run_check "the units are valid (systemd-analyze verify)" systemd-analyze verify "${WORK}/mcloud-device-restart@.service" \
-    "${WORK}/mcloud-device-down@.service" "${WORK}/mcloud-wireguard-up.service" "${WORK}/mcloud-wireless-watchdog.service" \
-    "${WORK}/mcloud-wireless-watchdog.timer" "${WORK}/mcloud-pair-watchdog.service" "${WORK}/mcloud-pair-watchdog.timer" \
+    "${WORK}/mcloud-device-down@.service" "${WORK}/mcloud-wireguard-up.service" "${WORK}/mcloud-devices-watchdog.service" \
+    "${WORK}/mcloud-devices-watchdog.timer" "${WORK}/mcloud-pair-watchdog.service" "${WORK}/mcloud-pair-watchdog.timer" \
     "${WORK}/mcloud-farm.service"
 else
   skip_check "the units are valid (systemd-analyze verify)" "no systemd-analyze"
@@ -257,7 +261,7 @@ check_contains "the launch agent of the autostart logs into the agent folder" "<
 render "${REPO}/roles/mac-devices/templates/zebrunner-mcloud.newsyslog.conf" "${WORK}/newsyslog.conf" || exit 1
 check "log rotation of the listener and the watchdog logs: owner, mode, 7 archives of 10 MB, bzip2, no signal" \
   "${REPO}/logs/listener.log|${USER}:staff|644|7|10240|*|JN
-${REPO}/logs/wireless-watchdog.log|${USER}:staff|644|7|10240|*|JN
+${REPO}/logs/devices-watchdog.log|${USER}:staff|644|7|10240|*|JN
 ${REPO}/logs/pair-watchdog.log|${USER}:staff|644|7|10240|*|JN" \
   "$(grep -v '^#' "${WORK}/newsyslog.conf" | awk '{print $1 "|" $2 "|" $3 "|" $4 "|" $5 "|" $6 "|" $7}')"
 # newsyslog needs root even for a dry run: passwordless sudo is available on CI macOS runners
@@ -273,7 +277,7 @@ else
   skip_check "newsyslog dry run" "needs macOS and passwordless sudo"
 fi
 
-for plist in ZebrunnerDevicesListener ZebrunnerUsbmuxd ZebrunnerAdb ZebrunnerWirelessWatchdog ZebrunnerPairWatchdog; do
+for plist in ZebrunnerDevicesListener ZebrunnerUsbmuxd ZebrunnerAdb ZebrunnerDevicesWatchdog ZebrunnerPairWatchdog; do
   render "${REPO}/roles/mac-devices/templates/${plist}.plist" "${WORK}/${plist}.plist" \
     --extra-vars "@${REPO}/roles/mac-devices/defaults/main.yml" --extra-vars "@${REPO}/roles/common/defaults/main.yml" \
     --extra-vars "mac_devices_adb_path=/opt/homebrew/bin/adb" || exit 1
@@ -283,12 +287,14 @@ for plist in ZebrunnerDevicesListener ZebrunnerUsbmuxd ZebrunnerAdb ZebrunnerWir
     check "${plist}: valid plist" "${WORK}/${plist}.plist: OK" "$(plutil -lint "${WORK}/${plist}.plist")"
   fi
 done
-check_contains "the wireless watchdog runs zebrunner-farm every WIRELESS_WATCHDOG_INTERVAL seconds" "<string>/usr/local/bin/zebrunner-farm</string>
-        <string>__wireless-watchdog</string>
+check_contains "the devices watchdog runs zebrunner-farm every DEVICES_WATCHDOG_INTERVAL seconds" "<string>/usr/local/bin/zebrunner-farm</string>
+        <string>__devices-watchdog</string>
       </array>
 
     <key>StartInterval</key>
-      <integer>300</integer>" "$(cat "${WORK}/ZebrunnerWirelessWatchdog.plist")"
+      <integer>300</integer>" "$(cat "${WORK}/ZebrunnerDevicesWatchdog.plist")"
+check_contains "the devices watchdog logs into logs/devices-watchdog.log" "<string>${REPO}/logs/devices-watchdog.log</string>" \
+  "$(cat "${WORK}/ZebrunnerDevicesWatchdog.plist")"
 check_contains "the pair watchdog runs zebrunner-farm every PAIR_WATCHDOG_INTERVAL seconds into its log" "<string>/usr/local/bin/zebrunner-farm</string>
         <string>__pair-watchdog</string>
       </array>

@@ -23,11 +23,12 @@ for role in devices mac-devices; do
     "$(playbook "$role" --tags validate --extra-vars "$extra")"
   check_contains "${role}: the settings of the cleanup pass" "The setting of the cleanup is valid." \
     "$(playbook "$role" --tags validate)"
-  check_contains "${role}: the settings of the unavailable devices and of the wireless watchdog pass" \
-    "The settings of the unavailable devices and of the wireless watchdog are valid." \
-    "$(playbook "$role" --tags validate --extra-vars '{"DEVICE_UNAVAILABLE_TIMEOUT": 0, "WIRELESS_WATCHDOG_INTERVAL": 0}')"
-  for extra in '{"DEVICE_UNAVAILABLE_TIMEOUT": "10m"}' '{"DEVICE_UNAVAILABLE_TIMEOUT": -1}' '{"WIRELESS_WATCHDOG_INTERVAL": ""}' \
-    '{"WIRELESS_WATCHDOG_INTERVAL": "5m"}'; do
+  check_contains "${role}: the settings of the unavailable devices and of the devices watchdog pass" \
+    "The settings of the unavailable devices and of the devices watchdog are valid." \
+    "$(playbook "$role" --tags validate --extra-vars '{"DEVICE_UNAVAILABLE_TIMEOUT": 0, "DEVICES_WATCHDOG_INTERVAL": 0}')"
+  # WIRELESS_WATCHDOG_INTERVAL: the setting of an earlier version
+  for extra in '{"DEVICE_UNAVAILABLE_TIMEOUT": "10m"}' '{"DEVICE_UNAVAILABLE_TIMEOUT": -1}' '{"DEVICES_WATCHDOG_INTERVAL": ""}' \
+    '{"DEVICES_WATCHDOG_INTERVAL": "5m"}' '{"WIRELESS_WATCHDOG_INTERVAL": "5m"}'; do
     check_contains "${role}: ${extra} fails" "DEVICE_UNAVAILABLE_TIMEOUT of config/settings.yml is empty (the default of the connector) or the seconds" \
       "$(playbook "$role" --tags validate --extra-vars "$extra")"
   done

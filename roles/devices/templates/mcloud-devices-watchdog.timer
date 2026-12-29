@@ -1,0 +1,11 @@
+# The devices watchdog (README.md#devices-watchdog): mcloud-devices-watchdog.service every DEVICES_WATCHDOG_INTERVAL
+# seconds after its last run, deployed by ./zebrunner.sh ansible on a host with devices
+[Unit]
+Description=MCloud: the devices watchdog every {{ DEVICES_WATCHDOG_INTERVAL | int }} seconds
+
+[Timer]
+OnBootSec={{ DEVICES_WATCHDOG_INTERVAL | int }}s
+OnUnitInactiveSec={{ DEVICES_WATCHDOG_INTERVAL | int }}s
+
+[Install]
+WantedBy=timers.target

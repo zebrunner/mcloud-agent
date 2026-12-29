@@ -1932,16 +1932,20 @@ run_device() {
   fi
 }
 
-# stop_device: the containers of the device stopped; fails when one of them failed
+# stop_device: the containers of the device stopped, marked as stopped on purpose for the devices watchdog first; fails
+# when one of them failed
 stop_device() {
   DEVICE_FAILED=""
+  mark_stopped
   stop_containers
   [[ -z "$DEVICE_FAILED" ]]
 }
 
-# down_device: the containers of the device removed; fails when one of them failed
+# down_device: the containers of the device removed, marked as stopped on purpose for the devices watchdog first; fails
+# when one of them failed
 down_device() {
   DEVICE_FAILED=""
+  mark_stopped
   remove_containers
   [[ -z "$DEVICE_FAILED" ]]
 }
@@ -1949,13 +1953,15 @@ down_device() {
 # restart_device: the containers of the device removed and created again; fails when one of them failed, SKIPPED as
 # start_device. The restart of a connection (the unit of udev, MCLOUD_DEVICE_EVENT=connect) keeps the containers created
 # for this connection already: a zebrunner-farm start (the autostart at a boot) took the device while the unit waited
-# for its lock, so the containers of the device are created once
+# for its lock, so the containers of the device are created once. The devices watchdog leaves the device alone until
+# start_device creates its containers again (mark_stopped)
 restart_device() {
   if [[ "${MCLOUD_DEVICE_EVENT:-}" == "connect" ]] && created_for_connection; then
     farm_status info "the containers run for this connection already (created after it was plugged in): kept"
     return 0
   fi
   DEVICE_FAILED=""
+  mark_stopped
   remove_containers
   local removed="$DEVICE_FAILED"
   start_device
@@ -2003,13 +2009,22 @@ start_skipped() {
   [[ "$FARM_OS" != "macos" && -z "$(single_device)" && "$dev_connection" == "usb" && ! -L "/dev/${dev_container}" ]]
 }
 
-# start_device: the containers of the device of get_device_fields created and running; fails when one of them failed;
-# SKIPPED for a device of start_skipped
+# start_device: the containers of the device of get_device_fields created and running, its marker of stopped on purpose
+# removed; fails when one of them failed; SKIPPED for a device of start_skipped, and for the devices watchdog a device
+# it does not start any more (watchdog_check: a person stopped it meanwhile, ...)
 start_device() {
+  if [[ -n "$WATCHDOG_RUN" ]]; then
+    read_container_states
+    if ! watchdog_check; then
+      farm_status info "${WATCHDOG_LEFT:-its containers changed meanwhile (run, restart, removed, disconnected)}: kept as it is"
+      return "$SKIPPED"
+    fi
+  fi
   if start_skipped; then
     farm_status info "not plugged in: skipped, udev starts it when it is connected"
     return "$SKIPPED"
   fi
+  [[ -n "$WATCHDOG_RUN" ]] || unmark_stopped
   DEVICE_FAILED=""
   create_containers || return 1
   [[ -z "$DEVICE_FAILED" ]]
@@ -2542,7 +2557,8 @@ status_table() {
   farm_muted "C connector ${UI_SEP} S stf ${UI_SEP} A appium ${UI_SEP} U uploader ${UI_SEP} zebrunner-farm status <device>: its containers"
 }
 
-# status_selected: the status of SELECTED: the table of a group, the containers of one device (of every one with -v)
+# status_selected: the status of SELECTED: the table of a group, the containers of one device (of every one with -v);
+# the last run of the devices watchdog under them
 status_selected() {
   local total
   local udid
@@ -2553,6 +2569,7 @@ status_selected() {
     ui_section "status" "${total} devices"
     if [[ -z "$VERBOSE" ]]; then
       status_table
+      watchdog_last_run
       return 0
     fi
   fi
@@ -2567,6 +2584,7 @@ status_selected() {
     printf '\n'
     status_device
   done
+  watchdog_last_run
   return 0
 }
 
@@ -2977,43 +2995,187 @@ tunnel_up() {
   farm_command start --quiet "${udids[@]}"
 }
 
-# wireless_watchdog: `start` of the wireless devices whose containers stopped by themselves (README.md#wireless-watchdog):
-# a container of the device exited (the connector after DEVICE_UNAVAILABLE_TIMEOUT or RESTARTS_LIMIT, STF after its
-# budget, ...) while the connector was not stopped on purpose. A device without a connector container (not started yet
-# or removed by `zebrunner-farm down`), one whose connector docker is restarting and one whose connector was stopped (`zebrunner-farm stop`, `docker stop`, the
-# stop of docker: the connector logs 'Stopped. Exiting!' on SIGTERM) stay as they are; mcloud-wireless-watchdog.timer
-# (Linux) and the launch agent ZebrunnerWirelessWatchdog (macOS) run it every WIRELESS_WATCHDOG_INTERVAL seconds
-wireless_watchdog() {
-  local line role connector stopped
+#### Devices watchdog
+
+# farm_state_dir <name>: the folder <name> of the state of zebrunner-farm: of root on Linux (the timers of systemd run the
+# watchdogs as root), of the user on macOS; MCLOUD_STATE_DIR overrides it
+farm_state_dir() {
+  if [[ -n "${MCLOUD_STATE_DIR:-}" ]]; then
+    echo "${MCLOUD_STATE_DIR}/$1"
+  elif [[ "$FARM_OS" == "macos" ]]; then
+    echo "${HOME}/Library/Application Support/zebrunner-farm/$1"
+  else
+    echo "/var/lib/zebrunner-farm/$1"
+  fi
+}
+
+# stopped_marker: the marker of the device of get_device_fields stopped on purpose (README.md#devices-watchdog): stop,
+# down and restart write it before its containers change, start removes it, the devices watchdog does not start a
+# marked device. Linux: in the lock folder, shared by root (udev, the timer) and the users of docker, cleared by a
+# reboot (udev starts the plugged devices again then); macOS: in the state folder of the user
+stopped_marker() {
+  local name="mcloud-device-${dev_udid//[^A-Za-z0-9._-]/_}.stopped"
+  if [[ "$FARM_OS" == "macos" ]]; then
+    echo "$(farm_state_dir stopped)/${name}"
+  else
+    echo "${MCLOUD_LOCK_DIR:-/run/lock}/${name}"
+  fi
+}
+
+# mark_stopped: the marker of the device of get_device_fields written (--dry-run: nothing); a warning when it cannot be
+mark_stopped() {
+  [[ -z "${DRY_RUN:-}" ]] || return 0
+  local marker
+  marker="$(stopped_marker)"
+  [[ ! -e "$marker" ]] || return 0
+  # noclobber creates it with O_EXCL, which follows no symlink planted in the world-writable lock folder
+  if ! (mkdir -p "$(dirname "$marker")" && set -C && umask 022 && : > "$marker") 2> /dev/null; then
+    farm_status warn "the marker ${marker} cannot be written: the devices watchdog may start the device again"
+  fi
+}
+
+# unmark_stopped: the marker of the device of get_device_fields removed (--dry-run: nothing); a warning when it stays
+unmark_stopped() {
+  [[ -z "${DRY_RUN:-}" ]] || return 0
+  local marker
+  marker="$(stopped_marker)"
+  [[ -e "$marker" || -L "$marker" ]] || return 0
+  # the lock folder of Linux is sticky: the marker of another user (sudo zebrunner-farm stop) is removed by root only
+  if ! rm -f "$marker" 2> /dev/null; then
+    farm_status warn "the marker ${marker} of another user cannot be removed: the devices watchdog does not start the device" \
+      "sudo rm -f ${marker}"
+  fi
+}
+
+# the containers of the device of watchdog_check the devices watchdog starts or creates (`<role>:<state>`, missing for
+# none) and why it does not start a device whose containers stopped
+WATCHDOG_ROLES=()
+WATCHDOG_LEFT=""
+# the devices watchdog runs start: start_device checks every device again under its lock (watchdog_check)
+WATCHDOG_RUN=""
+
+# watchdog_check: 0 when the devices watchdog starts the device of get_device_fields (README.md#devices-watchdog): it is
+# connected (a USB device is plugged in), its connector container exists and docker does not restart it, and one of its
+# containers exited (exited, created, dead: an exhausted RESTARTS_LIMIT, an exit 0) or is missing (the uploader with
+# S3_BUCKET only), WATCHDOG_ROLES. A device stopped on purpose stays as it is, WATCHDOG_LEFT tells why: its marker of
+# stop, down and restart (stopped_marker), or its connector that logged 'Stopped. Exiting!' on the SIGTERM of docker
+# stop or of the stop of docker at a shutdown (the autostart starts the devices after a boot). Reads CONTAINER_STATES
+watchdog_check() {
+  local role state connector
+  WATCHDOG_ROLES=()
+  WATCHDOG_LEFT=""
+  # a disconnected device gets no containers: udev and the devices listener create them when it is plugged in
+  if [[ "$dev_connection" == "usb" ]] && ! usb_present > /dev/null 2>&1; then
+    return 1
+  fi
+  connector="$(container_state "${dev_container}-connector")"
+  # no connector: not started yet or removed (down); restarting: docker restarts it
+  [[ -n "$connector" && "$connector" != "restarting" ]] || return 1
+  for role in "${ROLES[@]}"; do
+    state="$(container_state "${dev_container}-${role}")"
+    case "$state" in
+    exited | created | dead) WATCHDOG_ROLES+=("${role}:${state}") ;;
+    # a device has an uploader with S3 only (README.md#recordings)
+    "") [[ "$role" == "uploader" && -z "${S3_BUCKET:-}" ]] || WATCHDOG_ROLES+=("${role}:missing") ;;
+    esac
+  done
+  [[ "$(count "${WATCHDOG_ROLES[@]}")" -gt 0 ]] || return 1
+  if [[ -e "$(stopped_marker)" ]]; then
+    WATCHDOG_LEFT="stopped on purpose (zebrunner-farm stop, down)"
+    return 1
+  fi
+  if [[ "$connector" =~ ^(exited|created|dead)$ ]] &&
+    docker logs --tail 5 "${dev_container}-connector" 2>&1 | grep -q 'Stopped. Exiting!'; then
+    WATCHDOG_LEFT="its connector was stopped (docker stop, the stop of docker)"
+    return 1
+  fi
+}
+
+# watchdog_record <summary>: the time and the summary of this run of the devices watchdog for status, readable by every
+# user (watchdog_last_run)
+watchdog_record() {
+  local dir
+  dir="$(farm_state_dir devices-watchdog)"
+  (umask 022 && mkdir -p "$dir" && printf '%s|%s\n' "$(date +%s)" "$1" > "${dir}/last-run.new" &&
+    mv -f "${dir}/last-run.new" "${dir}/last-run") 2> /dev/null || return 0
+  # the pair watchdog creates the folder of the state for its owner only: the others may pass it to the file
+  chmod a+x "$(dirname "$dir")" 2> /dev/null
+  return 0
+}
+
+# watchdog_last_run: the last run of the devices watchdog under status: when and what it did; nothing without one
+watchdog_last_run() {
+  local line when ago
+  line="$(head -n 1 "$(farm_state_dir devices-watchdog)/last-run" 2> /dev/null)"
+  when="${line%%|*}"
+  [[ "$when" =~ ^[0-9]+$ ]] || return 0
+  ago=$(($(date +%s) - when))
+  [[ "$ago" -ge 0 ]] || ago=0
+  printf '\n'
+  farm_muted "devices watchdog ${UI_SEP} $(human_duration "$ago") ago ${UI_SEP} ${line#*|}"
+}
+
+# devices_watchdog: `start` of the connected devices whose containers stopped by themselves (README.md#devices-watchdog):
+# the devices of watchdog_check, each container that exited with its state, exit code and restarts, or that is missing,
+# is logged first; start checks every device again under its lock, so a stop, a down or a restart of a person meanwhile
+# wins. mcloud-devices-watchdog.timer (Linux) and the launch agent ZebrunnerDevicesWatchdog (macOS) run it every
+# DEVICES_WATCHDOG_INTERVAL seconds; fails when a device failed
+devices_watchdog() {
+  local line udid item role detail status summary name
   local udids=()
+  local names=()
+  local started=()
+  local found=""
   read_container_states
   while IFS= read -r line; do
     [[ "|${line}|" =~ \|id=([^|]*)\| ]] || continue
     get_device_fields "${BASH_REMATCH[1]}" > /dev/null || continue
-    [[ "$dev_connection" == "wireless" ]] || continue
-    connector="$(container_state "${dev_container}-connector")"
-    # no connector: not started yet or removed on purpose; restarting: docker restarts it
-    [[ -n "$connector" && "$connector" != "restarting" ]] || continue
-    stopped=""
-    for role in "${ROLES[@]}"; do
-      case "$(container_state "${dev_container}-${role}")" in
-      exited | created | dead) stopped="true" ;;
-      esac
-    done
-    [[ -n "$stopped" ]] || continue
-    if [[ "$connector" =~ ^(exited|created|dead)$ ]] &&
-      docker logs --tail 5 "${dev_container}-connector" 2>&1 | grep -q 'Stopped. Exiting!'; then
-      farm_status info "${dev_device_name}: its connector was stopped (zebrunner-farm stop, docker stop), it stays stopped"
-      continue
+    if watchdog_check; then
+      udids+=("$dev_udid")
+      names+=("$dev_device_name")
+      found+="${dev_udid} ${WATCHDOG_ROLES[*]}"$'\n'
+    elif [[ -n "$WATCHDOG_LEFT" ]]; then
+      farm_status info "${dev_device_name}: ${WATCHDOG_LEFT}, it stays stopped"
     fi
-    udids+=("$dev_udid")
   done < "$MCLOUD_DEVICES"
   if [[ "$(count "${udids[@]}")" -eq 0 ]]; then
-    farm_status info "No wireless device stopped by itself: nothing to start"
+    farm_status info "No device stopped by itself: nothing to start"
+    watchdog_record "nothing to start"
     return 0
   fi
-  farm_status info "The containers of $(count "${udids[@]}") wireless devices stopped by themselves: starting them"
+  SELECTED=("${udids[@]}")
+  read_container_details
+  while read -r udid line; do
+    [[ -n "$udid" ]] || continue
+    get_device_fields "$udid" > /dev/null || continue
+    # split into the words of the containers of the device, `<role>:<state>`
+    for item in $line; do
+      role="${item%%:*}"
+      if [[ "${item#*:}" == "missing" ]]; then
+        farm_status warn "${dev_device_name}: ${dev_container}-${role} is missing"
+        continue
+      fi
+      container_detail "${dev_container}-${role}"
+      detail="exit code ${cd_exit:-unknown}, ${cd_restarts} restarts"
+      if [[ "$RESTARTS_LIMIT" =~ ^[0-9]+$ && "$cd_restarts" -ge "$RESTARTS_LIMIT" ]]; then
+        detail+=": RESTARTS_LIMIT reached"
+      fi
+      farm_status warn "${dev_device_name}: ${dev_container}-${role} ${cd_status} (${detail})"
+    done
+  done <<< "$found"
+  farm_status info "The containers of $(count "${udids[@]}") devices stopped by themselves: starting them"
+  WATCHDOG_RUN="true"
   farm_command start --quiet "${udids[@]}"
+  status=$?
+  WATCHDOG_RUN=""
+  for name in "${names[@]}"; do
+    [[ " ${FAILED_DEVICES[*]} ${SKIPPED_DEVICES[*]} " == *" ${name} "* ]] || started+=("$name")
+  done
+  summary="started: ${started[*]:-none}"
+  [[ "$(count "${FAILED_DEVICES[@]}")" -eq 0 ]] || summary+="; failed: ${FAILED_DEVICES[*]}"
+  [[ "$(count "${SKIPPED_DEVICES[@]}")" -eq 0 ]] || summary+="; kept as they are: ${SKIPPED_DEVICES[*]}"
+  watchdog_record "$summary"
+  return "$status"
 }
 
 #### Pair watchdog
@@ -3024,15 +3186,9 @@ wireless_watchdog() {
 LOCKDOWN_REFUSED_FILE=/run/mcloud/lockdown-refused
 
 # pair_state_dir: the folder of the state of the pair watchdog (the time of the last pairing of a device, the hints
-# told): of root on Linux, of the user on macOS; MCLOUD_STATE_DIR overrides it
+# told)
 pair_state_dir() {
-  if [[ -n "${MCLOUD_STATE_DIR:-}" ]]; then
-    echo "${MCLOUD_STATE_DIR}/pair-watchdog"
-  elif [[ "$FARM_OS" == "macos" ]]; then
-    echo "${HOME}/Library/Application Support/zebrunner-farm/pair-watchdog"
-  else
-    echo "/var/lib/zebrunner-farm/pair-watchdog"
-  fi
+  farm_state_dir pair-watchdog
 }
 
 # pair_script: the script of `docker exec` in the connector: the supervision identity from stdin into a file of mode
@@ -3593,9 +3749,10 @@ main() {
   __tunnel-ready)
     tunnel_ready
     ;;
-  # the wireless watchdog of the deploy (README.md#wireless-watchdog)
-  __wireless-watchdog)
-    wireless_watchdog
+  # the devices watchdog of the deploy (README.md#devices-watchdog); __wireless-watchdog: the units of an earlier deploy
+  # until the next one replaces them
+  __devices-watchdog | __wireless-watchdog)
+    devices_watchdog
     ;;
   # the pair watchdog of the deploy (README.md#pair-watchdog)
   __pair-watchdog)
