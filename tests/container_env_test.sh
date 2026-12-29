@@ -138,7 +138,11 @@ task = next(t for t in yaml.safe_load(open(sys.argv[2])) if t.get("name") == "Fi
 patterns = task["ansible.builtin.find"]["patterns"]
 names = ["appium.env", "android-connector.env", "device-Pixel-R3CX00000AA-connector.env", "metrics.env", "notes.txt",
          "device-Pixel-R3CX00000AA-appium.env.bak"]
-print(" ".join(f"{n}:{bool(env.FILES.fullmatch(n))}:{any(re.match(p, n) for p in patterns)}" for n in names))' \
+found = []
+for name in names:
+    deploy = any(re.match(pattern, name) for pattern in patterns)
+    found.append(f"{name}:{bool(env.FILES.fullmatch(name))}:{deploy}")
+print(" ".join(found))' \
     "$ENV" roles/common/tasks/farm.yml 2>&1)"
 
 section "doctor"
