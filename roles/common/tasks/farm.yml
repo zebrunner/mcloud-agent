@@ -39,6 +39,8 @@
     - ui.sh
     - usb_stats.py
     - usb_map.py
+    - metrics.py
+  register: common_farm_scripts
   tags: [devices, files]
 
 - name: Create the folder of the settings of 'zebrunner-farm'

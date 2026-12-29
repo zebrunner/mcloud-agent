@@ -3016,6 +3016,147 @@ wireless_watchdog() {
   farm_command start --quiet "${udids[@]}"
 }
 
+#### Pair watchdog
+
+# the file of a running iOS connector whose device refuses the pair record of this host (mcloud-ios-connector): one
+# line, the reason (e.g. InvalidHostID); the connector checks lockdown again every 30 seconds and removes the file when
+# it works again
+LOCKDOWN_REFUSED_FILE=/run/mcloud/lockdown-refused
+
+# pair_state_dir: the folder of the state of the pair watchdog (the time of the last pairing of a device, the hints
+# told): of root on Linux, of the user on macOS; MCLOUD_STATE_DIR overrides it
+pair_state_dir() {
+  if [[ -n "${MCLOUD_STATE_DIR:-}" ]]; then
+    echo "${MCLOUD_STATE_DIR}/pair-watchdog"
+  elif [[ "$FARM_OS" == "macos" ]]; then
+    echo "${HOME}/Library/Application Support/zebrunner-farm/pair-watchdog"
+  else
+    echo "/var/lib/zebrunner-farm/pair-watchdog"
+  fi
+}
+
+# pair_script: the script of `docker exec` in the connector: the supervision identity from stdin into a file of mode
+# 600 removed at the exit, its password from P12_PASSWORD (the environment of the exec, never an argument), `ios pair`
+# of the device of $1, then `ios info` checks that lockdown accepts the new pair record; the last lines of go-ios on a
+# failure
+pair_script() {
+  cat << 'EOF'
+umask 077
+f="$(mktemp)" || exit 1
+trap 'rm -f "$f"' EXIT
+trap 'exit 1' HUP INT TERM
+cat > "$f" || exit 1
+if ! out="$(timeout 60 ios pair --p12file="$f" --udid="$1" 2>&1)"; then
+  echo "$out" | tail -n 5
+  exit 1
+fi
+rm -f "$f"
+if ! out="$(timeout 30 ios info --udid="$1" 2>&1)"; then
+  echo "lockdown still refuses the host: $(echo "$out" | tail -n 5)"
+  exit 1
+fi
+EOF
+}
+
+# pair_why_not: why the pair watchdog does not pair the device of get_device_fields again, nothing when it does: the
+# repair runs on Linux for a USB device with the supervision identity of the settings (README.md#pair-watchdog)
+pair_why_not() {
+  if [[ "$FARM_OS" == "macos" ]]; then
+    echo "the pair watchdog does not pair again on macOS (the pair record is the one of usbmuxd of the Mac)"
+  elif [[ "$dev_connection" != "usb" ]]; then
+    echo "a ${dev_connection} device is paired over USB only"
+  elif [[ -z "${MDM_SUPERVISION_P12:-}" ]]; then
+    echo "no supervision identity (MDM_SUPERVISION_P12 of config/settings.yml)"
+  elif [[ ! -r "$MDM_SUPERVISION_P12" ]]; then
+    echo "the supervision identity ${MDM_SUPERVISION_P12} (MDM_SUPERVISION_P12) is not readable"
+  elif [[ -z "${MDM_SUPERVISION_P12_PASSWORD:-}" ]]; then
+    echo "no password of the supervision identity (MDM_SUPERVISION_P12_PASSWORD of config/settings.yml)"
+  fi
+}
+
+# pair_hint <state dir> <reason> <why not>: the command of a person, once while the device refuses the host
+pair_hint() {
+  local told="${1}/hint-${dev_udid}"
+  if [[ -e "$told" ]]; then
+    farm_status info "The device '${dev_device_name}' (${dev_udid}) still refuses the pair record of this host (${2}), told before"
+    return 0
+  fi
+  farm_status warn "The device '${dev_device_name}' (${dev_udid}) refuses the pair record of this host (${2}): every session fails; ${3}" \
+    "P12_PASSWORD=... ios pair --p12file=<supervision.p12> --udid=${dev_udid} in its connector (zebrunner-farm shell ${dev_device_name} connector), or Trust on the device when it is not supervised"
+  : > "$told"
+}
+
+# pair_repair <state dir> <connector> <reason>: the device of get_device_fields paired again with the supervision
+# identity in its running connector, once per PAIR_REPAIR_INTERVAL seconds at most: a device that refuses the identity
+# too is not paired in a loop. The time of the try is written before it, so a run that is stopped counts too
+pair_repair() {
+  local stamp="${1}/pair-${dev_udid}"
+  local interval="${PAIR_REPAIR_INTERVAL:-3600}"
+  [[ "$interval" =~ ^[0-9]+$ ]] || interval=3600
+  local now last out
+  now="$(date +%s)"
+  last="$(cat "$stamp" 2> /dev/null)"
+  if [[ "$last" =~ ^[0-9]+$ ]] && ((now - last < interval)); then
+    farm_status info "The device '${dev_device_name}' (${dev_udid}) still refuses the pair record of this host (${3}): paired $(human_duration $((now - last))) ago, again after PAIR_REPAIR_INTERVAL (${interval}s)"
+    return 0
+  fi
+  if ! printf '%s\n' "$now" > "$stamp"; then
+    farm_status fail "The device '${dev_device_name}' (${dev_udid}) refuses the pair record of this host (${3}): ${stamp} cannot be written, so it is not paired"
+    return 1
+  fi
+  # the password in the environment of docker only (--env NAME takes it from there): the arguments of a process are
+  # seen by every local user (ps); the identity on stdin. --env: a variable of this exec, not one of the container
+  # (README.md#container-variables)
+  if out="$(P12_PASSWORD="$MDM_SUPERVISION_P12_PASSWORD" docker exec -i --env P12_PASSWORD "$2" sh -c "$(pair_script)" sh "$dev_udid" \
+    < "$MDM_SUPERVISION_P12" 2>&1)"; then
+    farm_status warn "The device '${dev_device_name}' (${dev_udid}) forgot this host (${3}); paired again with the supervision identity"
+    return 0
+  fi
+  out="${out//"$MDM_SUPERVISION_P12_PASSWORD"/***}"
+  farm_status fail "The device '${dev_device_name}' (${dev_udid}) refuses the pair record of this host (${3}); pairing with the supervision identity failed: $(tail -n 5 <<< "$out" | paste -s -d ' ' -)"
+  return 1
+}
+
+# pair_watchdog: the iOS devices whose lockdown refuses the pair record of this host (README.md#pair-watchdog): their
+# running connectors have LOCKDOWN_REFUSED_FILE (mcloud-ios-connector). A USB device of a Linux host is paired again
+# with the supervision identity (pair_repair), the others get the command of a person (pair_hint). A simulator and a
+# proxied WebDriverAgent have no lockdown; mcloud-pair-watchdog.timer (Linux) and the launch agent ZebrunnerPairWatchdog
+# (macOS) run it every PAIR_WATCHDOG_INTERVAL seconds
+pair_watchdog() {
+  local line connector reason why state
+  local refused=0
+  state="$(pair_state_dir)"
+  if ! (umask 077 && mkdir -p "$state") 2> /dev/null; then
+    farm_status fail "The folder of the state of the pair watchdog ${state} cannot be created"
+    return 1
+  fi
+  read_container_states
+  while IFS= read -r line; do
+    [[ "|${line}|" =~ \|id=([^|]*)\| ]] || continue
+    get_device_fields "${BASH_REMATCH[1]}" > /dev/null || continue
+    [[ "$dev_platform_name" == "ios" && "$dev_connection" =~ ^(usb|wireless)$ ]] || continue
+    connector="${dev_container}-connector"
+    [[ "$(container_state "$connector")" == "running" ]] || continue
+    if ! reason="$(docker exec "$connector" cat "$LOCKDOWN_REFUSED_FILE" 2> /dev/null < /dev/null)"; then
+      # lockdown works (again): the next refusal is told again
+      rm -f "${state}/hint-${dev_udid}"
+      continue
+    fi
+    reason="$(head -n 1 <<< "$reason" | tr -cd 'A-Za-z0-9._ -' | cut -c 1-80)"
+    refused=$((refused + 1))
+    why="$(pair_why_not)"
+    if [[ -n "$why" ]]; then
+      pair_hint "$state" "${reason:-refused}" "$why"
+    else
+      pair_repair "$state" "$connector" "${reason:-refused}"
+    fi
+  done < "$MCLOUD_DEVICES"
+  if [[ "$refused" -eq 0 ]]; then
+    farm_status info "No iOS device refuses the pair record of this host"
+  fi
+  return 0
+}
+
 #### Help and completion
 
 # the commands of zebrunner-farm
@@ -3455,6 +3596,10 @@ main() {
   # the wireless watchdog of the deploy (README.md#wireless-watchdog)
   __wireless-watchdog)
     wireless_watchdog
+    ;;
+  # the pair watchdog of the deploy (README.md#pair-watchdog)
+  __pair-watchdog)
+    pair_watchdog
     ;;
   ansible)
     "${ZEBRUNNER_MCLOUD_AGENT_DIR}"/zebrunner.sh ansible "${@:2}"

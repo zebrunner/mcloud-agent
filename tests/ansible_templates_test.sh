@@ -180,6 +180,15 @@ render "${REPO}/roles/devices/templates/mcloud-wireless-watchdog.timer" "${WORK}
 check "the timer of the wireless watchdog: every WIRELESS_WATCHDOG_INTERVAL after its last run, enabled for the boot" "OnBootSec=300s
 OnUnitInactiveSec=300s
 WantedBy=timers.target" "$(grep -E '^(OnBootSec|OnUnitInactiveSec|WantedBy)=' "${WORK}/watchdog.timer")"
+render "${REPO}/roles/devices/templates/mcloud-pair-watchdog.service" "${WORK}/pair-watchdog.service" || exit 1
+check "the pair watchdog: a oneshot zebrunner-farm after docker" "After=docker.service
+Type=oneshot
+ExecStart=/usr/local/bin/zebrunner-farm __pair-watchdog" "$(grep -E '^(After|Type|ExecStart)=' "${WORK}/pair-watchdog.service")"
+render "${REPO}/roles/devices/templates/mcloud-pair-watchdog.timer" "${WORK}/pair-watchdog.timer" \
+  --extra-vars "@${REPO}/roles/common/defaults/main.yml" || exit 1
+check "the timer of the pair watchdog: every PAIR_WATCHDOG_INTERVAL after its last run, enabled for the boot" "OnBootSec=300s
+OnUnitInactiveSec=300s
+WantedBy=timers.target" "$(grep -E '^(OnBootSec|OnUnitInactiveSec|WantedBy)=' "${WORK}/pair-watchdog.timer")"
 if command -v systemd-analyze > /dev/null 2>&1; then
   # verify needs an executable ExecStart: zebrunner-farm is not installed on the test host, a stub replaces it
   stub zebrunner-farm "exit 0"
@@ -192,11 +201,15 @@ if command -v systemd-analyze > /dev/null 2>&1; then
   sed "s|/usr/local/bin/zebrunner-farm|${WORK}/bin/zebrunner-farm|" "${WORK}/watchdog.service" \
     > "${WORK}/mcloud-wireless-watchdog.service"
   cp "${WORK}/watchdog.timer" "${WORK}/mcloud-wireless-watchdog.timer"
+  sed "s|/usr/local/bin/zebrunner-farm|${WORK}/bin/zebrunner-farm|" "${WORK}/pair-watchdog.service" \
+    > "${WORK}/mcloud-pair-watchdog.service"
+  cp "${WORK}/pair-watchdog.timer" "${WORK}/mcloud-pair-watchdog.timer"
   sed "s|/usr/local/bin/zebrunner-farm|${WORK}/bin/zebrunner-farm|" "${REPO}/roles/common/files/mcloud-farm.service" \
     > "${WORK}/mcloud-farm.service"
   run_check "the units are valid (systemd-analyze verify)" systemd-analyze verify "${WORK}/mcloud-device-restart@.service" \
     "${WORK}/mcloud-device-down@.service" "${WORK}/mcloud-wireguard-up.service" "${WORK}/mcloud-wireless-watchdog.service" \
-    "${WORK}/mcloud-wireless-watchdog.timer" "${WORK}/mcloud-farm.service"
+    "${WORK}/mcloud-wireless-watchdog.timer" "${WORK}/mcloud-pair-watchdog.service" "${WORK}/mcloud-pair-watchdog.timer" \
+    "${WORK}/mcloud-farm.service"
 else
   skip_check "the units are valid (systemd-analyze verify)" "no systemd-analyze"
 fi
@@ -205,6 +218,36 @@ check "the autostart: a oneshot zebrunner-farm start after docker and the tunnel
 Type=oneshot
 ExecStart=/usr/local/bin/zebrunner-farm start --quiet
 WantedBy=multi-user.target" "$(grep -E '^(After|Type|ExecStart|WantedBy)=' "${REPO}/roles/common/files/mcloud-farm.service")"
+# the metrics of the devices (README.md#metrics): the token of a file of root, a user of its own, limits
+metrics_vars=(--extra-vars "@${REPO}/roles/common/defaults/main.yml" --extra-vars "METRICS_ADDRESS=192.0.2.21 METRICS_PORT=9466"
+  --extra-vars "METRICS_TOKEN=0123456789abcdef0123456789abcdef-token")
+render "${REPO}/roles/common/templates/mcloud-metrics.service" "${WORK}/metrics.service" "${metrics_vars[@]}" || exit 1
+check "the metrics: the exporter of the farm lib on the address and the port, the token of a file of root, a user of its own" \
+  "ExecStart=/usr/bin/python3 /usr/local/lib/zebrunner-farm/metrics.py --address 192.0.2.21 --port 9466 --devices /usr/local/bin/mcloud-devices.txt
+EnvironmentFile=/usr/local/etc/zebrunner-farm/metrics.env
+DynamicUser=yes
+SupplementaryGroups=docker systemd-journal
+Restart=on-failure
+WantedBy=multi-user.target" \
+  "$(grep -E '^(ExecStart|EnvironmentFile|DynamicUser|SupplementaryGroups|Restart|WantedBy)=' "${WORK}/metrics.service")"
+check_not_contains "the unit has no token" "0123456789abcdef0123456789abcdef-token" "$(cat "${WORK}/metrics.service")"
+check "the metrics are limited" "MemoryMax=128M CPUQuota=20%" "$(grep -E '^(MemoryMax|CPUQuota)=' "${WORK}/metrics.service" | paste -sd ' ' -)"
+if command -v systemd-analyze > /dev/null 2>&1; then
+  cp "${WORK}/metrics.service" "${WORK}/mcloud-metrics.service"
+  run_check "the unit of the metrics is valid (systemd-analyze verify)" systemd-analyze verify "${WORK}/mcloud-metrics.service"
+else
+  skip_check "the unit of the metrics is valid (systemd-analyze verify)" "no systemd-analyze"
+fi
+render "${REPO}/roles/common/templates/ZebrunnerMetrics.plist" "${WORK}/ZebrunnerMetrics.plist" "${metrics_vars[@]}" || exit 1
+check "the launch agent of the metrics: the exporter with the token, started again when it fails" \
+  "/usr/bin/python3 /usr/local/lib/zebrunner-farm/metrics.py --address 192.0.2.21 --port 9466 --devices /usr/local/bin/mcloud-devices.txt|0123456789abcdef0123456789abcdef-token|False|${REPO}/logs/metrics.log" \
+  "$(python3 -c 'import plistlib, sys
+p = plistlib.load(open(sys.argv[1], "rb"))
+print(" ".join(p["ProgramArguments"]) + "|" + p["EnvironmentVariables"]["METRICS_TOKEN"] + "|" + str(p["KeepAlive"]["SuccessfulExit"]) + "|" + p["StandardErrorPath"])' "${WORK}/ZebrunnerMetrics.plist" 2>&1)"
+if command -v plutil > /dev/null 2>&1; then
+  check "ZebrunnerMetrics: valid plist" "${WORK}/ZebrunnerMetrics.plist: OK" "$(plutil -lint "${WORK}/ZebrunnerMetrics.plist")"
+fi
+
 render "${REPO}/roles/common/templates/ZebrunnerFarmStart.plist" "${WORK}/ZebrunnerFarmStart.plist" || exit 1
 check "the launch agent of the autostart is valid XML" "ok" \
   "$(python3 -c 'import plistlib, sys; plistlib.load(open(sys.argv[1], "rb")); print("ok")' "${WORK}/ZebrunnerFarmStart.plist" 2>&1)"
@@ -212,9 +255,10 @@ check_contains "the launch agent of the autostart logs into the agent folder" "<
   "$(cat "${WORK}/ZebrunnerFarmStart.plist")"
 
 render "${REPO}/roles/mac-devices/templates/zebrunner-mcloud.newsyslog.conf" "${WORK}/newsyslog.conf" || exit 1
-check "log rotation of the listener and the wireless watchdog logs: owner, mode, 7 archives of 10 MB, bzip2, no signal" \
+check "log rotation of the listener and the watchdog logs: owner, mode, 7 archives of 10 MB, bzip2, no signal" \
   "${REPO}/logs/listener.log|${USER}:staff|644|7|10240|*|JN
-${REPO}/logs/wireless-watchdog.log|${USER}:staff|644|7|10240|*|JN" \
+${REPO}/logs/wireless-watchdog.log|${USER}:staff|644|7|10240|*|JN
+${REPO}/logs/pair-watchdog.log|${USER}:staff|644|7|10240|*|JN" \
   "$(grep -v '^#' "${WORK}/newsyslog.conf" | awk '{print $1 "|" $2 "|" $3 "|" $4 "|" $5 "|" $6 "|" $7}')"
 # newsyslog needs root even for a dry run: passwordless sudo is available on CI macOS runners
 if [[ "$(uname)" == "Darwin" ]] && sudo -n true 2> /dev/null; then
@@ -229,7 +273,7 @@ else
   skip_check "newsyslog dry run" "needs macOS and passwordless sudo"
 fi
 
-for plist in ZebrunnerDevicesListener ZebrunnerUsbmuxd ZebrunnerAdb ZebrunnerWirelessWatchdog; do
+for plist in ZebrunnerDevicesListener ZebrunnerUsbmuxd ZebrunnerAdb ZebrunnerWirelessWatchdog ZebrunnerPairWatchdog; do
   render "${REPO}/roles/mac-devices/templates/${plist}.plist" "${WORK}/${plist}.plist" \
     --extra-vars "@${REPO}/roles/mac-devices/defaults/main.yml" --extra-vars "@${REPO}/roles/common/defaults/main.yml" \
     --extra-vars "mac_devices_adb_path=/opt/homebrew/bin/adb" || exit 1
@@ -245,6 +289,14 @@ check_contains "the wireless watchdog runs zebrunner-farm every WIRELESS_WATCHDO
 
     <key>StartInterval</key>
       <integer>300</integer>" "$(cat "${WORK}/ZebrunnerWirelessWatchdog.plist")"
+check_contains "the pair watchdog runs zebrunner-farm every PAIR_WATCHDOG_INTERVAL seconds into its log" "<string>/usr/local/bin/zebrunner-farm</string>
+        <string>__pair-watchdog</string>
+      </array>
+
+    <key>StartInterval</key>
+      <integer>300</integer>" "$(cat "${WORK}/ZebrunnerPairWatchdog.plist")"
+check_contains "the pair watchdog logs into logs/pair-watchdog.log" "<string>${REPO}/logs/pair-watchdog.log</string>" \
+  "$(cat "${WORK}/ZebrunnerPairWatchdog.plist")"
 # the launch agents listen on the ports of the addresses the containers reach them with
 check_contains "socat of usbmuxd listens on the port of USBMUXD_SOCKET_ADDRESS" "<string>TCP-LISTEN:2222,reuseaddr,fork,bind=127.0.0.1</string>" \
   "$(cat "${WORK}/ZebrunnerUsbmuxd.plist")"

@@ -1,0 +1,148 @@
+---
+# The metrics of the devices of this host for Prometheus (README.md#metrics): METRICS_ENABLED true deploys and starts
+# patch/metrics.py of the scripts of zebrunner-farm as the service mcloud-metrics.service (Linux) or the launch agent
+# ZebrunnerMetrics.plist of the user (macOS) on METRICS_ADDRESS:METRICS_PORT with METRICS_TOKEN; false stops and removes
+# it, so nothing runs for the metrics. Imported by the roles of the OS (import_role tasks_from: metrics) with:
+#   common_metrics_os: linux or macos
+
+- name: Check the settings of the metrics
+  ansible.builtin.assert:
+    that:
+      - METRICS_ENABLED | string | lower in ['true', 'false']
+      - not (METRICS_ENABLED | bool) or (METRICS_TOKEN | default('', true) | string is match('^[A-Za-z0-9._~+/=-]{32,}$'))
+      - not (METRICS_ENABLED | bool) or (METRICS_PORT | string is match('^[0-9]+$') and METRICS_PORT | int >= 1024 and METRICS_PORT | int <= 65535)
+      - not (METRICS_ENABLED | bool) or (METRICS_ADDRESS | string is match('^([0-9]{1,3}\.){3}[0-9]{1,3}$|^[0-9A-Fa-f:]*:[0-9A-Fa-f:]*$'))
+    fail_msg: >-
+      The metrics of config/settings.yml (README.md#metrics): METRICS_ENABLED is true or false; with it on METRICS_TOKEN is
+      at least 32 letters, digits and ._~+/=- (openssl rand -hex 24), METRICS_PORT a port of 1024-65535 and METRICS_ADDRESS
+      an IP address of this host (0.0.0.0: every one).
+    quiet: true
+  tags: [devices, precheck, validate, metrics]
+
+- name: Metrics of the devices
+  vars:
+    common_metrics: "{{ METRICS_ENABLED | bool }}"
+    common_metrics_env_dir: "{{ common_farm_env_dir | default('/usr/local/etc/zebrunner-farm', true) }}"
+  tags: [devices, metrics]
+  block:
+    # the token for systemd only, which reads the file as root before it starts the service
+    - name: Write the token of the metrics (metrics.env)
+      ansible.builtin.copy:
+        content: "METRICS_TOKEN={{ METRICS_TOKEN }}\n"
+        dest: "{{ common_metrics_env_dir }}/metrics.env"
+        mode: "0600"
+        owner: root
+        group: root
+      no_log: true
+      register: common_metrics_env
+      when: common_metrics_os == 'linux' and common_metrics | bool
+      tags: [files]
+
+    - name: Copy the unit of the metrics (mcloud-metrics.service)
+      ansible.builtin.template:
+        src: mcloud-metrics.service
+        dest: /etc/systemd/system/mcloud-metrics.service
+        mode: "0644"
+        owner: root
+        group: root
+      register: common_metrics_unit
+      when: common_metrics_os == 'linux' and common_metrics | bool
+      tags: [files]
+
+    # a changed setting or script applies at once
+    - name: Start the metrics (mcloud-metrics.service)
+      ansible.builtin.systemd:
+        name: mcloud-metrics.service
+        daemon_reload: true
+        enabled: true
+        state: >-
+          {{ 'restarted' if (common_metrics_env is changed or common_metrics_unit is changed
+             or common_farm_scripts is changed) else 'started' }}
+      when: common_metrics_os == 'linux' and common_metrics | bool and not ansible_check_mode
+
+    - name: Find the unit of the metrics
+      ansible.builtin.stat:
+        path: /etc/systemd/system/mcloud-metrics.service
+      register: common_metrics_found
+      when: common_metrics_os == 'linux' and not common_metrics | bool
+
+    - name: Stop and disable the metrics (mcloud-metrics.service)
+      ansible.builtin.systemd:
+        name: mcloud-metrics.service
+        enabled: false
+        state: stopped
+      when: common_metrics_os == 'linux' and not common_metrics | bool and common_metrics_found.stat.exists
+
+    - name: Remove the unit and the token of the metrics
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/mcloud-metrics.service
+        - "{{ common_metrics_env_dir }}/metrics.env"
+      register: common_metrics_removed
+      when: common_metrics_os == 'linux' and not common_metrics | bool
+
+    - name: Forget the removed unit of the metrics
+      ansible.builtin.systemd:
+        daemon_reload: true
+      when: common_metrics_os == 'linux' and common_metrics_removed is changed and not ansible_check_mode
+
+    - name: Get the id of the user of ZebrunnerMetrics agent
+      ansible.builtin.command: id -u
+      register: common_metrics_uid
+      changed_when: false
+      check_mode: false
+      become: false
+      when: common_metrics_os == 'macos'
+
+    - name: Check if ZebrunnerMetrics agent is loaded
+      ansible.builtin.command: launchctl list com.zebrunner.metrics
+      register: common_metrics_loaded
+      failed_when: false
+      changed_when: false
+      check_mode: false
+      become: false
+      when: common_metrics_os == 'macos'
+
+    # loaded again below with a changed setting or script
+    - name: Unload ZebrunnerMetrics agent if loaded
+      ansible.builtin.command:
+        argv:
+          - launchctl
+          - bootout
+          - "gui/{{ common_metrics_uid.stdout }}"
+          - "{{ lookup('env', 'HOME') }}/Library/LaunchAgents/ZebrunnerMetrics.plist"
+      when: common_metrics_os == 'macos' and common_metrics_loaded.rc == 0 and not ansible_check_mode
+      failed_when: false
+      changed_when: false
+      become: false
+
+    # the token is in it: readable for the user only
+    - name: Copy ZebrunnerMetrics.plist into LaunchAgents
+      ansible.builtin.template:
+        src: ZebrunnerMetrics.plist
+        dest: "{{ lookup('env', 'HOME') }}/Library/LaunchAgents/ZebrunnerMetrics.plist"
+        mode: "0600"
+        owner: "{{ lookup('env', 'USER') }}"
+        group: staff
+      when: common_metrics_os == 'macos' and common_metrics | bool
+      tags: [files]
+
+    - name: Load ZebrunnerMetrics agent via launchctl
+      ansible.builtin.command:
+        argv:
+          - launchctl
+          - bootstrap
+          - "gui/{{ common_metrics_uid.stdout }}"
+          - "{{ lookup('env', 'HOME') }}/Library/LaunchAgents/ZebrunnerMetrics.plist"
+      when: common_metrics_os == 'macos' and common_metrics | bool and not ansible_check_mode
+      changed_when: false
+      become: false
+
+    - name: Remove ZebrunnerMetrics.plist without the metrics
+      ansible.builtin.file:
+        path: "{{ lookup('env', 'HOME') }}/Library/LaunchAgents/ZebrunnerMetrics.plist"
+        state: absent
+      when: common_metrics_os == 'macos' and not common_metrics | bool
+      become: false

@@ -31,6 +31,12 @@ for role in devices mac-devices; do
     check_contains "${role}: ${extra} fails" "DEVICE_UNAVAILABLE_TIMEOUT of config/settings.yml is empty (the default of the connector) or the seconds" \
       "$(playbook "$role" --tags validate --extra-vars "$extra")"
   done
+  check_contains "${role}: the settings of the pair watchdog pass" "The settings of the pair watchdog are valid." \
+    "$(playbook "$role" --tags validate --extra-vars '{"PAIR_WATCHDOG_INTERVAL": 0, "PAIR_REPAIR_INTERVAL": 0}')"
+  for extra in '{"PAIR_WATCHDOG_INTERVAL": "5m"}' '{"PAIR_REPAIR_INTERVAL": -1}'; do
+    check_contains "${role}: ${extra} fails" "PAIR_WATCHDOG_INTERVAL of config/settings.yml is the seconds (0: off)" \
+      "$(playbook "$role" --tags validate --extra-vars "$extra")"
+  done
   check_contains "${role}: the tunnel is off by default" "The WireGuard tunnel to MCloud is off." "$(playbook "$role" --tags validate)"
   check_contains "${role}: the tunnel without its settings fails" \
     "WG_ENABLED is true, the settings of the WireGuard tunnel are missing or invalid in config/settings.yml: WG_PRIVATE_KEY, WG_SERVER_PUBLIC_KEY, WG_ADDRESS, WG_SERVER_ADDRESS, WG_ENDPOINT, STF_PROVIDER_HOST" \

@@ -126,6 +126,62 @@
         - mcloud-wireless-watchdog.timer
       when: not devices_watchdog | bool
 
+# The pair watchdog (README.md#pair-watchdog): a timer pairs the USB iOS devices that refuse the pair record of this host
+# again with the supervision identity; removed from a host without iOS devices (usb, wireless) or with
+# PAIR_WATCHDOG_INTERVAL 0 (the task "Load the units of the devices" makes systemd forget the removed units)
+- name: Pair watchdog
+  vars:
+    devices_pair_watchdog: >-
+      {{ (PAIR_WATCHDOG_INTERVAL | int) > 0 and (devices | selectattr('os', 'defined') | selectattr('os', 'equalto', 'ios')
+         | map(attribute='connection', default='usb') | map('string') | map('lower') | select('in', ['usb', 'wireless'])
+         | list | length > 0) }}
+  tags: [devices, watchdog]
+  block:
+    - name: Copy the units of the pair watchdog
+      ansible.builtin.template:
+        src: "{{ item }}"
+        dest: "/etc/systemd/system/{{ item }}"
+        mode: "0644"
+        owner: root
+        group: root
+      loop:
+        - mcloud-pair-watchdog.service
+        - mcloud-pair-watchdog.timer
+      register: devices_pair_watchdog_units
+      when: devices_pair_watchdog | bool
+      tags: [files]
+
+    # a changed interval applies at once
+    - name: Start the timer of the pair watchdog (mcloud-pair-watchdog.timer)
+      ansible.builtin.systemd:
+        name: mcloud-pair-watchdog.timer
+        daemon_reload: true
+        enabled: true
+        state: "{{ 'restarted' if devices_pair_watchdog_units is changed else 'started' }}"
+      when: devices_pair_watchdog | bool and not ansible_check_mode
+
+    - name: Find the timer of the pair watchdog
+      ansible.builtin.stat:
+        path: /etc/systemd/system/mcloud-pair-watchdog.timer
+      register: devices_pair_watchdog_timer
+      when: not devices_pair_watchdog | bool
+
+    - name: Stop and disable the timer of the pair watchdog
+      ansible.builtin.systemd:
+        name: mcloud-pair-watchdog.timer
+        enabled: false
+        state: stopped
+      when: not devices_pair_watchdog | bool and devices_pair_watchdog_timer.stat.exists
+
+    - name: Remove the units of the pair watchdog
+      ansible.builtin.file:
+        path: "/etc/systemd/system/{{ item }}"
+        state: absent
+      loop:
+        - mcloud-pair-watchdog.service
+        - mcloud-pair-watchdog.timer
+      when: not devices_pair_watchdog | bool
+
 # the containers of all the devices after a boot by AUTOSTART (README.md#autostart): mcloud-farm.service
 - name: Deploy the autostart of the devices
   ansible.builtin.import_role:
@@ -133,6 +189,14 @@
     tasks_from: autostart
   vars:
     common_autostart_os: linux
+
+# the metrics of the devices by METRICS_ENABLED (README.md#metrics): mcloud-metrics.service
+- name: Deploy the metrics of the devices
+  ansible.builtin.import_role:
+    name: common
+    tasks_from: metrics
+  vars:
+    common_metrics_os: linux
 
 - name: Load the units of the devices
   ansible.builtin.systemd:

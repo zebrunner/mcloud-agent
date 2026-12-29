@@ -1,0 +1,33 @@
+# The metrics of the devices of this host for Prometheus (README.md#metrics): patch/metrics.py on
+# {{ METRICS_ADDRESS }}:{{ METRICS_PORT }}, deployed by ./zebrunner.sh ansible with METRICS_ENABLED: true. A user of its
+# own with the groups of docker (the containers and their events) and of the journal (the kernel log), read-only. The
+# log: journalctl -u mcloud-metrics
+[Unit]
+Description=MCloud: the metrics of the devices for Prometheus
+Wants=docker.service
+After=docker.service network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 {{ common_farm_lib_dir | default('/usr/local/lib/zebrunner-farm', true) }}/metrics.py --address {{ METRICS_ADDRESS }} --port {{ METRICS_PORT | int }} --devices {{ common_devices_file }}
+# METRICS_TOKEN, readable by root only
+EnvironmentFile={{ common_farm_env_dir | default('/usr/local/etc/zebrunner-farm', true) }}/metrics.env
+DynamicUser=yes
+SupplementaryGroups=docker systemd-journal
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# a few MB and a few ms of CPU at a scrape: the limits keep a fault of it from the devices
+MemoryMax=128M
+CPUQuota=20%
+Nice=10
+# an invalid setting exits with 0: no restart helps
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
